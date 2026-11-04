@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase";
-import { EXPIRY_ALERT_DAYS, localDateString } from "@/tools/stock";
+import { EXPIRY_ALERT_DAYS, localDateString, parseDecimal } from "@/tools/stock";
 
 export const PAGE_SIZE = 30;
 
@@ -90,8 +90,8 @@ export async function createProduct(values, imageUri) {
     p_name: values.name,
     p_barcode: values.barCode || null,
     p_classe: values.classe || null,
-    p_price_ht: Number(values.htPrice),
-    p_price_ppa: Number(values.ppa),
+    p_price_ht: parseDecimal(values.htPrice),
+    p_price_ppa: parseDecimal(values.ppa),
     p_min_stock: Number(values.minStock || 5),
     p_image_path: imagePath,
     p_qty: Number(values.qt || 0),
@@ -109,8 +109,8 @@ export async function updateProduct(id, values, { imageUri, currentImagePath }) 
     p_name: values.name,
     p_barcode: values.barCode || null,
     p_classe: values.classe || null,
-    p_price_ht: Number(values.htPrice),
-    p_price_ppa: Number(values.ppa),
+    p_price_ht: parseDecimal(values.htPrice),
+    p_price_ppa: parseDecimal(values.ppa),
     p_min_stock: Number(values.minStock || 5),
     p_image_path: imagePath ?? null,
   });

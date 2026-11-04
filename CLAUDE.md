@@ -54,7 +54,7 @@ Database tests (rollback SQL, run after any schema change): `npx supabase db que
 ## Domain vocabulary (French UI terms)
 - **Stock**: inventory. **Vente**: sale. **Déstocker**: remove stock. **Péremption**: expiry.
 - **Prix HT**: purchase price excl. tax. **PPA**: public sale price. **Classe**: therapeutic/product class.
-- Currency: **DA** (Algerian dinar), formatted "2 720 DA" via `formatDA`.
+- Currency: **DA** (Algerian dinar). Every price on screen goes through `formatDA` and is ALWAYS shown with two decimals and a comma: "2 720,00 DA", "100,00 DA". Price inputs accept "," or "." (`parseDecimal`), use `keyboardType="decimal-pad"`, and show stored prices with `formatPriceInput` ("100,00"). Never format money by hand.
 - A **product** is a kind of medicine; a **batch** is a delivery with its own quantity and expiry date. Product quantity = sum of its batches.
 
 ## Current state

@@ -25,10 +25,10 @@ import {
   productImageUrl,
   updateProduct,
 } from "@/services/products";
-import { formatExpiry, localDateString } from "@/tools/stock";
+import { formatExpiry, formatPriceInput, localDateString, parseDecimal } from "@/tools/stock";
 
-const isNumber = (v) => v !== undefined && v.trim() !== "" && !isNaN(Number(v)) && Number(v) >= 0;
-const isInteger = (v) => isNumber(v) && Number.isInteger(Number(v));
+const isNumber = (v) => parseDecimal(v) >= 0;
+const isInteger = (v) => isNumber(v) && Number.isInteger(parseDecimal(v));
 
 // Creates a product, or edits one when opened with ?id= (owner only).
 // Stock quantities are not edited here: use Ajouter / Déstocker on the product.
@@ -59,8 +59,8 @@ export default function AddProducts() {
         barCode: p.barcode ?? "",
         name: p.name,
         classe: p.classe ?? "",
-        htPrice: String(Number(p.price_ht)),
-        ppa: String(Number(p.price_ppa)),
+        htPrice: formatPriceInput(p.price_ht),
+        ppa: formatPriceInput(p.price_ppa),
         minStock: String(p.min_stock),
       });
       setFilled(true);
@@ -219,8 +219,8 @@ export default function AddProducts() {
             </>
           )}
           <View style={styles.pair}>
-            {textField("htPrice", "priceHt", { style: { flex: 1 }, keyboardType: "numeric" })}
-            {textField("ppa", "ppa", { style: { flex: 1 }, keyboardType: "numeric" })}
+            {textField("htPrice", "priceHt", { style: { flex: 1 }, keyboardType: "decimal-pad" })}
+            {textField("ppa", "ppa", { style: { flex: 1 }, keyboardType: "decimal-pad" })}
           </View>
           {textField("minStock", "minStock", { keyboardType: "numeric" })}
 

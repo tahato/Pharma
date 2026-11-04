@@ -2,8 +2,10 @@ import {
   daysUntil,
   formatDA,
   formatExpiry,
+  formatPriceInput,
   isExpiringSoon,
   localDateString,
+  parseDecimal,
   stockStatus,
 } from "@/tools/stock";
 
@@ -21,10 +23,36 @@ describe("stockStatus", () => {
 });
 
 describe("formatDA", () => {
-  test("groups thousands with a space and rounds", () => {
-    expect(formatDA(2720)).toBe("2 720 DA");
-    expect(formatDA("1234567.4")).toBe("1 234 567 DA");
-    expect(formatDA(0)).toBe("0 DA");
+  test("always shows two decimals with a comma", () => {
+    expect(formatDA(100)).toBe("100,00 DA");
+    expect(formatDA(0)).toBe("0,00 DA");
+    expect(formatDA("12.5")).toBe("12,50 DA");
+    expect(formatDA(0.1 + 0.2)).toBe("0,30 DA");
+  });
+  test("groups thousands with a space", () => {
+    expect(formatDA(2720)).toBe("2 720,00 DA");
+    expect(formatDA("1234567.4")).toBe("1 234 567,40 DA");
+    expect(formatDA(999.999)).toBe("1 000,00 DA");
+    expect(formatDA(-1500)).toBe("-1 500,00 DA");
+  });
+});
+
+describe("price input", () => {
+  test("parseDecimal accepts a comma or a dot", () => {
+    expect(parseDecimal("100,50")).toBe(100.5);
+    expect(parseDecimal("100.50")).toBe(100.5);
+    expect(parseDecimal(" 7 ")).toBe(7);
+    expect(parseDecimal("0")).toBe(0);
+  });
+  test("parseDecimal rejects empty and invalid text", () => {
+    expect(parseDecimal("")).toBeNaN();
+    expect(parseDecimal("   ")).toBeNaN();
+    expect(parseDecimal("abc")).toBeNaN();
+    expect(parseDecimal(undefined)).toBeNaN();
+  });
+  test("formatPriceInput shows a stored price the way it is typed", () => {
+    expect(formatPriceInput(100)).toBe("100,00");
+    expect(formatPriceInput("12.5")).toBe("12,50");
   });
 });
 

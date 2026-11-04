@@ -31,8 +31,22 @@ export function formatExpiry(iso) {
   return `${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
 }
 
+// Prices are always shown with two decimals and a comma: 2 720,00 DA
 export function formatDA(amount) {
-  return `${Math.round(Number(amount))
-    .toString()
-    .replace(/\B(?=(\d{3})+(?!\d))/g, " ")} DA`;
+  const [whole, cents] = Number(amount).toFixed(2).split(".");
+  return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, " ")},${cents} DA`;
+}
+
+// Reads a number typed by the user; accepts "," or "." as the decimal sign.
+// Returns NaN for empty or invalid text.
+export function parseDecimal(text) {
+  const clean = String(text ?? "").trim().replace(",", ".");
+  if (clean === "") return NaN;
+  const n = Number(clean);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+// A stored price as it appears in an input field: 100 -> "100,00"
+export function formatPriceInput(value) {
+  return Number(value).toFixed(2).replace(".", ",");
 }
