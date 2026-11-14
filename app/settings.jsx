@@ -83,15 +83,15 @@ function ExpiryDaysSheet({ visible, current, onClose }) {
 
 export default function Settings() {
   const { t, i18n } = useTranslation();
-  const { profile, isOwner, session, signOut } = useAuth();
+  const { profile, isOwner, signOut } = useAuth();
   const { expiryDays } = useSettings();
   const insets = useSafeAreaInsets();
   const [signingOut, setSigningOut] = useState(false);
   const [editingDays, setEditingDays] = useState(false);
 
-  const name = profile?.full_name || session?.user.email || "";
+  const name = profile?.full_name || profile?.username || "";
   const initials = name
-    .split(/[\s@.]+/)
+    .split(/[\s._-]+/)
     .filter(Boolean)
     .slice(0, 2)
     .map((w) => w[0].toUpperCase())

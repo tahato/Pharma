@@ -4,7 +4,7 @@
 // owner (public.is_owner()).
 //
 // POST body: { action: "create" | "set_password" | "set_active", ... }
-//   create        { email, password, full_name }
+//   create        { username, password }   (the e-mail is derived from the name)
 //   set_password  { user_id, password }
 //   set_active    { user_id, active }   (deactivated users cannot sign in again)
 
@@ -21,7 +21,9 @@ const json = (body: unknown, status = 200) =>
     headers: { ...cors, "Content-Type": "application/json" },
   });
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Same rules as lib/username.js in the app and the profiles_username_format check.
+const USERNAME = /^[a-z0-9._-]{3,30}$/;
+const AUTH_EMAIL_DOMAIN = "users.pharmacie.app";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -51,19 +53,18 @@ Deno.serve(async (req) => {
 
   switch (body.action) {
     case "create": {
-      const email = String(body.email ?? "").trim().toLowerCase();
-      const fullName = String(body.full_name ?? "").trim();
-      if (!EMAIL.test(email)) return json({ error: "invalid_email" }, 400);
+      const username = String(body.username ?? "").trim().toLowerCase();
+      if (!USERNAME.test(username)) return json({ error: "invalid_username" }, 400);
       if (password.length < 8) return json({ error: "weak_password" }, 400);
       const { data, error } = await admin.auth.admin.createUser({
-        email,
+        email: `${username}@${AUTH_EMAIL_DOMAIN}`,
         password,
         email_confirm: true,
-        user_metadata: fullName ? { full_name: fullName } : {},
+        user_metadata: { username, full_name: String(body.username).trim() },
       });
       if (error) {
         const exists = error.code === "email_exists" || /already|registered/i.test(error.message);
-        return json({ error: exists ? "email_exists" : "create_failed" }, exists ? 409 : 400);
+        return json({ error: exists ? "username_taken" : "create_failed" }, exists ? 409 : 400);
       }
       return json({ id: data.user.id });
     }

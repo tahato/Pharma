@@ -3,9 +3,9 @@ import { supabase } from "@/lib/supabase";
 export async function fetchTeam() {
   const { data, error } = await supabase
     .from("profiles")
-    .select("id, full_name, email, role, active")
+    .select("id, username, full_name, role, active")
     .order("role")
-    .order("full_name");
+    .order("username");
   if (error) throw error;
   return data;
 }
@@ -26,8 +26,8 @@ async function callManageStaff(body) {
   return data;
 }
 
-export const createStaff = ({ email, password, fullName }) =>
-  callManageStaff({ action: "create", email, password, full_name: fullName });
+export const createStaff = ({ username, password }) =>
+  callManageStaff({ action: "create", username, password });
 
 export const setPassword = (userId, password) =>
   callManageStaff({ action: "set_password", user_id: userId, password });

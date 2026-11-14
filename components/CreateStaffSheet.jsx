@@ -6,21 +6,20 @@ import BottomSheet from "@/components/BottomSheet";
 import Button from "@/components/Button";
 import TextField from "@/components/TextField";
 import { colors, font, spacing } from "@/constants/theme";
+import { isValidUsername } from "@/lib/username";
 import { errorText } from "@/services/errors";
 import { createStaff } from "@/services/team";
 
 export default function CreateStaffSheet({ visible, onClose }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const [fullName, setFullName] = useState("");
-  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState(null);
 
   useEffect(() => {
     if (visible) {
-      setFullName("");
-      setEmail("");
+      setUsername("");
       setPassword("");
       setError(null);
     }
@@ -36,25 +35,23 @@ export default function CreateStaffSheet({ visible, onClose }) {
   });
 
   const submit = () => {
-    if (!fullName.trim()) return setError(t("errRequired"));
-    if (!email.trim()) return setError(t("errInvalidEmail"));
+    if (!isValidUsername(username)) return setError(t("errInvalidUsername"));
     if (password.length < 8) return setError(t("errWeakPassword"));
     setError(null);
-    create.mutate({ fullName: fullName.trim(), email: email.trim(), password });
+    create.mutate({ username: username.trim(), password });
   };
 
   return (
     <BottomSheet visible={visible} onClose={onClose}>
       <Text style={styles.title}>{t("addMember")}</Text>
-      <TextField label={t("fullName")} value={fullName} onChangeText={setFullName} />
       <TextField
-        label={t("emailLabel")}
-        value={email}
-        onChangeText={setEmail}
-        keyboardType="email-address"
+        label={t("username")}
+        value={username}
+        onChangeText={setUsername}
         autoCapitalize="none"
         autoCorrect={false}
       />
+      <Text style={styles.hint}>{t("usernameHint")}</Text>
       <TextField
         label={t("psw")}
         value={password}

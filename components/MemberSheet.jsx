@@ -59,8 +59,8 @@ export default function MemberSheet({ member, isSelf, onClose }) {
     <BottomSheet visible onClose={onClose}>
       <View style={styles.head}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.title}>{member.full_name || member.email}</Text>
-          <Text style={styles.muted}>{member.email}</Text>
+          <Text style={styles.title}>{member.full_name || member.username}</Text>
+          <Text style={styles.muted}>@{member.username}</Text>
         </View>
         <Badge label={t(isOwner ? "owner" : "staff")} />
       </View>

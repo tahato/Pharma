@@ -9,16 +9,16 @@ export function errorKey(error) {
     return "errNetwork";
   }
   if (/invalid login credentials/i.test(message)) return "errInvalidLogin";
-  if (/user already registered|already been registered/i.test(message)) return "errEmailExists";
+  if (/user already registered|already been registered/i.test(message)) return "errNameTaken";
   if (/password should be at least|weak.password/i.test(message)) return "errWeakPassword";
   if (/signups not allowed/i.test(message)) return "errSignupsClosed";
   if (/rate limit|too many requests/i.test(message)) return "errTooMany";
-  if (/unable to validate email|invalid format/i.test(message)) return "errInvalidEmail";
+  if (/unable to validate email|invalid format/i.test(message)) return "errInvalidUsername";
   if (message === "insufficient_stock") return "errInsufficientStock";
   if (message === "expiry_required") return "errExpiryRequired";
   if (message === "product_not_found") return "errProductNotFound";
-  if (message === "email_exists") return "errEmailExists";
-  if (message === "invalid_email") return "errInvalidEmail";
+  if (message === "username_taken") return "errNameTaken";
+  if (message === "invalid_username") return "errInvalidUsername";
   if (message === "weak_password") return "errWeakPassword";
   if (message === "self_action") return "errSelfAction";
   if (message === "target_is_owner") return "errTargetOwner";

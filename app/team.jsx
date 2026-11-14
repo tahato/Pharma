@@ -19,7 +19,7 @@ import { fetchTeam } from "@/services/team";
 
 const initials = (name) =>
   name
-    .split(/[\s@.]+/)
+    .split(/[\s._-]+/)
     .filter(Boolean)
     .slice(0, 2)
     .map((w) => w[0].toUpperCase())
@@ -62,12 +62,12 @@ export default function Team() {
               <Card style={styles.row} onPress={() => setSelected(item)}>
                 <View style={styles.avatar}>
                   <Text style={styles.initials}>
-                    {initials(item.full_name || item.email || "?")}
+                    {initials(item.username || "?")}
                   </Text>
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.name}>{item.full_name || item.email}</Text>
-                  <Text style={styles.muted}>{item.email}</Text>
+                  <Text style={styles.name}>{item.full_name || item.username}</Text>
+                  <Text style={styles.muted}>@{item.username}</Text>
                 </View>
                 <View style={styles.badges}>
                   <Badge label={t(item.role === "owner" ? "owner" : "staff")} />

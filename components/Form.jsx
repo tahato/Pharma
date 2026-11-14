@@ -10,6 +10,7 @@ import KeyboardScrollView from "@/components/KeyboardScrollView";
 import TextField from "@/components/TextField";
 import { colors, font, hairline, radius, spacing } from "@/constants/theme";
 import { useAuth } from "@/lib/auth";
+import { isValidUsername } from "@/lib/username";
 import { errorKey } from "@/services/errors";
 
 // Sign-in and registration. The first account ever created becomes the owner
@@ -20,8 +21,7 @@ export default function Form({ mode = "login" }) {
   const { signIn, signUp } = useAuth();
   const isRegister = mode === "register";
 
-  const [fullName, setFullName] = useState("");
-  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -30,9 +30,9 @@ export default function Form({ mode = "login" }) {
   const [notice, setNotice] = useState(null);
 
   const validate = () => {
-    if (!email.trim() || !password) return t("loginAlert");
+    if (!username.trim() || !password) return t("loginAlert");
+    if (!isValidUsername(username)) return t(isRegister ? "errInvalidUsername" : "errInvalidLogin");
     if (!isRegister) return null;
-    if (!fullName.trim()) return t("errRequired");
     if (password.length < 8) return t("errWeakPassword");
     if (password !== confirmPassword) return t("errPasswordMismatch");
     return null;
@@ -48,8 +48,8 @@ export default function Form({ mode = "login" }) {
     setError(null);
     setNotice(null);
     const result = isRegister
-      ? await signUp(email.trim(), password, fullName.trim())
-      : await signIn(email.trim(), password);
+      ? await signUp(username, password)
+      : await signIn(username, password);
     setLoading(false);
     if (result.error) {
       setError(t(errorKey(result.error)));
@@ -107,29 +107,17 @@ export default function Form({ mode = "login" }) {
             </View>
           ) : null}
 
-          {isRegister && (
-            <View style={styles.group}>
-              <Text style={styles.label}>{t("fullName")}</Text>
-              <TextField
-                leftIcon="account-outline"
-                placeholder={t("fullName")}
-                value={fullName}
-                onChangeText={setFullName}
-              />
-            </View>
-          )}
-
           <View style={styles.group}>
-            <Text style={styles.label}>{t("emailLabel")}</Text>
+            <Text style={styles.label}>{t("username")}</Text>
             <TextField
-              leftIcon="email-outline"
-              placeholder={t("emailPlaceholder")}
-              value={email}
-              onChangeText={setEmail}
-              keyboardType="email-address"
+              leftIcon="account-outline"
+              placeholder={t("usernamePlaceholder")}
+              value={username}
+              onChangeText={setUsername}
               autoCapitalize="none"
               autoCorrect={false}
             />
+            {isRegister && <Text style={styles.hint}>{t("usernameHint")}</Text>}
           </View>
 
           <View style={styles.group}>
@@ -223,6 +211,7 @@ const styles = StyleSheet.create({
   bannerText: { flex: 1, color: colors.danger, fontSize: font.body },
   group: { gap: spacing.sm },
   label: { fontSize: font.body, fontWeight: "500", color: colors.text },
+  hint: { fontSize: font.small, color: colors.textSecondary },
   link: {
     textAlign: "center",
     color: colors.primaryDark,

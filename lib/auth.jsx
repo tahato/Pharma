@@ -1,13 +1,14 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { normalizeUsername, usernameToEmail } from "@/lib/username";
 
 const AuthContext = createContext(null);
 
 async function fetchProfile(userId) {
   const { data, error } = await supabase
     .from("profiles")
-    .select("id, full_name, role")
+    .select("id, username, full_name, role")
     .eq("id", userId)
     .single();
   if (error) throw error;
@@ -42,11 +43,18 @@ export function AuthProvider({ children }) {
     loading,
     profile: profile.data ?? null,
     isOwner: profile.data?.role === "owner",
-    signIn: (email, password) =>
-      supabase.auth.signInWithPassword({ email, password }),
+    // Accounts use a unique user name; Supabase gets a private e-mail derived from it.
+    signIn: (username, password) =>
+      supabase.auth.signInWithPassword({ email: usernameToEmail(username), password }),
     // The database trigger makes the first account the owner and later ones active staff.
-    signUp: (email, password, fullName) =>
-      supabase.auth.signUp({ email, password, options: { data: { full_name: fullName } } }),
+    signUp: (username, password) =>
+      supabase.auth.signUp({
+        email: usernameToEmail(username),
+        password,
+        options: {
+          data: { username: normalizeUsername(username), full_name: username.trim() },
+        },
+      }),
     signOut: () => supabase.auth.signOut(),
   };
 
