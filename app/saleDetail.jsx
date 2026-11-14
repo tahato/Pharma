@@ -47,6 +47,9 @@ export default function SaleDetail() {
       {isError && <ErrorState error={error} onRetry={refetch} />}
       {sale && (
         <ScrollView contentContainerStyle={[styles.content, { paddingBottom: spacing.lg + insets.bottom }]}>
+          {sale.seller_name ? (
+            <Text style={styles.seller}>{t("soldBy", { name: sale.seller_name })}</Text>
+          ) : null}
           <Card>
             {lines.map((l, i) => (
               <View key={`${l.name}-${i}`} style={styles.line}>
@@ -72,7 +75,8 @@ export default function SaleDetail() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  content: { padding: spacing.lg },
+  content: { padding: spacing.lg, gap: spacing.md },
+  seller: { fontSize: font.small, color: colors.textSecondary },
   line: {
     flexDirection: "row",
     alignItems: "center",

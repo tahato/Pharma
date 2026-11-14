@@ -21,6 +21,7 @@ import { invalidateStock } from "@/services/invalidate";
 import {
   archiveProduct,
   createProduct,
+  fetchLatestBatch,
   fetchProduct,
   productImageUrl,
   updateProduct,
@@ -80,9 +81,31 @@ export default function AddProducts() {
             currentImagePath: existing.data?.image_path ?? null,
           })
         : createProduct(values, imageUri),
-    onSuccess: () => {
+    onSuccess: async (productId, { values }) => {
       invalidateStock(queryClient);
       router.back();
+      // A new product with stock got its first batch: offer to print its label.
+      const received = Number(values.qt || 0);
+      if (!editing && productId && received > 0) {
+        try {
+          const batch = await fetchLatestBatch(productId);
+          if (batch) {
+            Alert.alert(t("printLabelsAsk"), batch.code, [
+              { text: t("notNow"), style: "cancel" },
+              {
+                text: t("print"),
+                onPress: () =>
+                  router.push({
+                    pathname: "/labels",
+                    params: { batch: batch.id, copies: String(received) },
+                  }),
+              },
+            ]);
+          }
+        } catch {
+          // The product is saved; the label can still be printed from its batch list.
+        }
+      }
     },
     onError: (e) => setErrors({ form: errorText(t, e) }),
   });
@@ -216,6 +239,10 @@ export default function AddProducts() {
                 onPress={() => setPickingDate(true)}
                 error={errors.expiry}
               />
+              {textField("lotNumber", "lotNumber", {
+                autoCapitalize: "characters",
+                autoCorrect: false,
+              })}
             </>
           )}
           <View style={styles.pair}>

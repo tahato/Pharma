@@ -18,9 +18,9 @@ declare
 begin
   -- ---- setup as the database owner (profiles come from the auth.users trigger)
   insert into auth.users (id, email) values (a, 'test-a@example.invalid'), (b, 'test-b@example.invalid');
-  assert (select role from public.profiles where id = a) = 'owner', 'first user must be owner';
-  assert (select role from public.profiles where id = b) = 'staff', 'second user must be staff';
-  checks := checks + 2;
+  -- independent of real accounts: a is the owner, b is staff
+  update public.profiles set role = 'owner' where id = a;
+  update public.profiles set role = 'staff' where id <> a;   -- a is the only owner (rolled back)
 
   -- ---- act as the owner
   perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated')::text, true);
@@ -33,12 +33,12 @@ begin
   perform public.adjust_stock(p1, 10, 'purchase', current_date + 20);
   perform public.adjust_stock(p1, 5,  'purchase', current_date + 200);
   perform public.adjust_stock(p1, 3,  'purchase', current_date - 1);       -- expired batch
-  perform public.adjust_stock(p1, 2,  'purchase', current_date + 20);      -- same batch grows
+  perform public.adjust_stock(p1, 2,  'purchase', current_date + 20);      -- second delivery, own batch
   select qty into v from public.product_stock where id = p1;
   assert v = 17, format('sellable qty should be 17, got %s', v);
   select expired_qty into v from public.product_stock where id = p1;
   assert v = 3, 'expired qty should be 3';
-  assert (select count(*) from public.batches where product_id = p1) = 3, 'same expiry must reuse the batch';
+  assert (select count(*) from public.batches where product_id = p1) = 4, 'every delivery is its own batch';
   checks := checks + 3;
 
   begin
@@ -53,12 +53,12 @@ begin
   -- ---- sale: earliest expiry first, expired batch untouched
   perform public.create_sale(jsonb_build_array(jsonb_build_object('product_id', p1, 'quantity', 14)), sale);
   assert (select total from public.sales where id = sale) = 1400, 'sale total should be 1400';
-  assert (select count(*) from public.sale_items where sale_id = sale) = 2, 'sale spans two batches';
+  assert (select count(*) from public.sale_items where sale_id = sale) = 3, 'sale spans three batches';
   select qty into v from public.product_stock where id = p1;
   assert v = 3, format('sellable qty after sale should be 3, got %s', v);
   select expired_qty into v from public.product_stock where id = p1;
   assert v = 3, 'expired batch must not be sold';
-  assert (select quantity from public.batches where product_id = p1 and expiry_date = current_date + 20) = 0, 'earliest batch emptied first';
+  assert (select sum(quantity) from public.batches where product_id = p1 and expiry_date = current_date + 20) = 0, 'earliest batches emptied first';
   assert (select sum(delta) from public.stock_movements where sale_id = sale) = -14, 'movements recorded';
   checks := checks + 6;
 

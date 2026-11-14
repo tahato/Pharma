@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { isLotCode, normalizeCode } from "@/tools/batch";
 import { EXPIRY_ALERT_DAYS, localDateString, parseDecimal } from "@/tools/stock";
 
 export const PAGE_SIZE = 30;
@@ -46,7 +47,7 @@ export async function fetchProduct(id) {
     supabase.from("product_stock").select("*").eq("id", id).single(),
     supabase
       .from("batches")
-      .select("id, quantity, expiry_date")
+      .select("id, code, lot_number, quantity, initial_quantity, expiry_date")
       .eq("product_id", id)
       .gt("quantity", 0)
       .order("expiry_date"),
@@ -56,12 +57,73 @@ export async function fetchProduct(id) {
   return { ...product.data, batches: batches.data };
 }
 
-export async function fetchProductByBarcode(code) {
+async function fetchProductByBarcode(code) {
   const { data, error } = await supabase
     .from("product_stock")
     .select("*")
     .eq("barcode", code)
     .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+// One batch with its product (view batch_stock), by its printed or typed code.
+async function fetchBatchByCode(code) {
+  const { data, error } = await supabase
+    .from("batch_stock")
+    .select("*")
+    .eq("code", normalizeCode(code))
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+export async function fetchBatchById(id) {
+  const { data, error } = await supabase.from("batch_stock").select("*").eq("id", id).single();
+  if (error) throw error;
+  return data;
+}
+
+// The batch created last for a product (used to print its label after adding stock).
+export async function fetchLatestBatch(productId) {
+  const { data, error } = await supabase
+    .from("batch_stock")
+    .select("*")
+    .eq("product_id", productId)
+    .order("received_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+async function fetchProductRow(id) {
+  const { data, error } = await supabase.from("product_stock").select("*").eq("id", id).single();
+  if (error) throw error;
+  return data;
+}
+
+// A scanned or typed code is either a lot code (picks one batch) or a product
+// barcode (the batch is left to the earliest-expiry rule). null = unknown code.
+export async function resolveScan(code) {
+  const raw = String(code ?? "").trim();
+  if (!raw) return null;
+  if (isLotCode(raw)) {
+    const batch = await fetchBatchByCode(raw);
+    if (batch) return { product: await fetchProductRow(batch.product_id), batch };
+  }
+  const product = await fetchProductByBarcode(raw);
+  return product ? { product, batch: null } : null;
+}
+
+// Latest stock movements of a product with who made them.
+export async function fetchMovements(productId, limit = 20) {
+  const { data, error } = await supabase
+    .from("stock_movement_log")
+    .select("id, created_at, delta, reason, seller_name, batch_code")
+    .eq("product_id", productId)
+    .order("created_at", { ascending: false })
+    .limit(limit);
   if (error) throw error;
   return data;
 }
@@ -96,6 +158,7 @@ export async function createProduct(values, imageUri) {
     p_image_path: imagePath,
     p_qty: Number(values.qt || 0),
     p_expiry: values.expiry || null,
+    p_lot_number: values.lotNumber?.trim() || null,
   });
   if (error) throw error;
   return data;
@@ -127,13 +190,18 @@ export async function archiveProduct(id) {
   if (error) throw error;
 }
 
-// delta > 0 adds a batch (expiry required); delta < 0 removes, earliest expiry first.
-export async function adjustStock({ productId, delta, reason, expiry }) {
-  const { error } = await supabase.rpc("adjust_stock", {
+// delta > 0 adds a new batch (expiry required, optional manufacturer lot number);
+// delta < 0 removes from batchId, or earliest expiry first without one.
+// Returns { batch_id, code } of the new batch when adding.
+export async function adjustStock({ productId, delta, reason, expiry, batchId, lotNumber }) {
+  const { data, error } = await supabase.rpc("adjust_stock", {
     p_product_id: productId,
     p_delta: delta,
     p_reason: reason,
     p_expiry: expiry ?? null,
+    p_batch_id: batchId ?? null,
+    p_lot_number: lotNumber?.trim() || null,
   });
   if (error) throw error;
+  return data;
 }

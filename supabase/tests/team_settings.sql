@@ -1,4 +1,4 @@
--- Tests for profile e-mail/active and app_settings. Always rolls back.
+-- Tests for the profile active flag, user names and app_settings. Always rolls back.
 --   npx supabase db query --linked -f supabase/tests/team_settings.sql
 
 do $$
@@ -10,6 +10,9 @@ declare
   checks integer := 0;
 begin
   insert into auth.users (id, email) values (a, 'owner-test@example.invalid'), (b, 'staff-test@example.invalid');
+  -- independent of real accounts: a is the owner, b is staff
+  update public.profiles set role = 'owner' where id = a;
+  update public.profiles set role = 'staff' where id = b;
 
   -- the trigger function is not exposed as an API call
   assert not has_function_privilege('anon', 'public.handle_new_user()', 'execute'), 'anon cannot call it';

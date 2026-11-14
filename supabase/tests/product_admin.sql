@@ -11,6 +11,9 @@ declare
   checks integer := 0;
 begin
   insert into auth.users (id, email) values (a, 'test-a@example.invalid'), (b, 'test-b@example.invalid');
+  -- independent of real accounts: a is the owner, b is staff
+  update public.profiles set role = 'owner' where id = a;
+  update public.profiles set role = 'staff' where id = b;
 
   -- ---- owner edits and archives
   perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated')::text, true);

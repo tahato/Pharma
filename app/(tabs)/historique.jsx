@@ -11,7 +11,8 @@ import ErrorState from "@/components/ErrorState";
 import LoadingState from "@/components/LoadingState";
 import ScreenHeader from "@/components/ScreenHeader";
 import { colors, font, spacing } from "@/constants/theme";
-import { fetchSales, SALES_LIST_LIMIT } from "@/services/sales";
+import { useAuth } from "@/lib/auth";
+import { fetchSales, fetchSalesBySeller, SALES_LIST_LIMIT } from "@/services/sales";
 import { formatDA } from "@/tools/stock";
 
 const PERIODS = [
@@ -22,12 +23,20 @@ const PERIODS = [
 
 export default function Historique() {
   const { t, i18n } = useTranslation();
+  const { isOwner } = useAuth();
   const [period, setPeriod] = useState("today");
+  const [seller, setSeller] = useState(null); // owner only: one employee's sales
   const { days } = PERIODS.find((p) => p.key === period);
 
   const { data, isPending, isError, error, refetch, isRefetching } = useQuery({
-    queryKey: ["sales", period],
-    queryFn: () => fetchSales(days),
+    queryKey: ["sales", period, seller],
+    queryFn: () => fetchSales(days, seller),
+  });
+
+  const sellers = useQuery({
+    queryKey: ["sales", "sellers", period],
+    queryFn: () => fetchSalesBySeller(days),
+    enabled: isOwner,
   });
   const sales = data?.sales ?? [];
 
@@ -60,6 +69,23 @@ export default function Historique() {
                 />
               ))}
             </View>
+            {isOwner && (sellers.data?.length ?? 0) > 1 && (
+              <View style={styles.chips}>
+                <Chip
+                  label={t("allSellers")}
+                  selected={seller === null}
+                  onPress={() => setSeller(null)}
+                />
+                {sellers.data.map((s) => (
+                  <Chip
+                    key={s.name}
+                    label={s.name}
+                    selected={seller === s.name}
+                    onPress={() => setSeller(s.name)}
+                  />
+                ))}
+              </View>
+            )}
             {data && (
               <Text style={styles.summary}>
                 {t("salesCount", { count: data.summary.count })} · {formatDA(data.summary.total)}
@@ -97,6 +123,7 @@ export default function Historique() {
               </Text>
               <Text style={styles.muted}>
                 {when(item.created_at)} · {t("items", { count: item.itemCount })}
+                {item.seller_name ? ` · ${item.seller_name}` : ""}
               </Text>
             </View>
             <Text style={styles.name}>{formatDA(item.total)}</Text>
@@ -111,7 +138,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   list: { padding: spacing.lg },
   header: { gap: spacing.md, marginBottom: spacing.md },
-  chips: { flexDirection: "row", gap: spacing.sm },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   summary: { fontSize: font.small, color: colors.textSecondary },
   row: {
     flexDirection: "row",

@@ -23,7 +23,7 @@ How it works:
 ## The hard part: conflicts
 Two phones (or one offline phone and one online) can sell the **same last box**. On sync the server stock would go negative.
 
-Recommended policy: **always accept the sale** (the customer already left with the medicine), let stock go negative, and flag the product for the owner to correct (dashboard alert plus a `stock_movements` entry with reason `sync_conflict`). Rejecting the late sale is not acceptable at a counter.
+Recommended policy: **always accept the sale** (the customer already left with the medicine), let stock go negative, and flag the product for the owner to correct (dashboard alert plus a `stock_movements` entry with a new `sync_conflict` reason; that value is not in the `movement_reason` enum today and must be added by a migration when this is built). Rejecting the late sale is not acceptable at a counter.
 
 Other conflicts:
 - A price changed on another phone while offline: the sale keeps the price shown to the customer (`sale_items.unit_price` is stored per line), the local copy refreshes on sync.
@@ -34,7 +34,7 @@ Other conflicts:
 These cost almost nothing today and save a rewrite:
 1. **Keep all data access in the service layer** (`services/*`, Phase 3). Screens never call Supabase directly. Offline then swaps the implementation behind the same functions.
 2. **Create sales with a client-generated id** (UUID) and make `create_sale` **idempotent** on that id: sending the same sale twice does nothing the second time. Required for safe retries even online.
-3. **`create_sale` accepts negative stock when told to** (a `allow_negative` flag or a separate sync path) and records a `sync_conflict` movement instead of failing.
+3. **`create_sale` accepts negative stock when told to** (a `allow_negative` flag or a separate sync path) and records a `sync_conflict` movement (new enum value, see above) instead of failing.
 4. Store `unit_price` on every `sale_items` row and `created_at` from the client clock plus a server `synced_at`.
 5. Show a clear "Pas de connexion" state with retry on every screen that loads data, instead of a blank screen (Phase 3 loading/error states).
 

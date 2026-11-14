@@ -47,6 +47,7 @@ function RootNavigator() {
         <Stack.Screen name="addProducts" />
         <Stack.Screen name="medicins" />
         <Stack.Screen name="saleDetail" />
+        <Stack.Screen name="labels" />
         <Stack.Screen name="settings" />
         <Stack.Screen name="team" />
       </Stack.Protected>

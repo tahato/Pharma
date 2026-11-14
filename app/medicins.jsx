@@ -17,7 +17,7 @@ import StockAdjustSheet from "@/components/StockAdjustSheet";
 import { colors, font, hairline, radius, spacing } from "@/constants/theme";
 import { useAuth } from "@/lib/auth";
 import { useSettings } from "@/lib/settings";
-import { fetchProduct, productImageUrl } from "@/services/products";
+import { fetchMovements, fetchProduct, productImageUrl } from "@/services/products";
 import {
   daysUntil,
   formatDA,
@@ -31,8 +31,15 @@ const STATUS = {
   out: { tone: "danger", label: "outOfStock" },
 };
 
+const REASON_LABEL = {
+  purchase: "reasonPurchase",
+  sale: "reasonSale",
+  adjustment: "reasonAdjustment",
+  expired: "reasonExpired",
+};
+
 export default function Medicins() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { id } = useLocalSearchParams();
   const { isOwner } = useAuth();
   const insets = useSafeAreaInsets();
@@ -41,6 +48,13 @@ export default function Medicins() {
   const { data: product, isPending, isError, error, refetch } = useQuery({
     queryKey: ["product", id],
     queryFn: () => fetchProduct(id),
+  });
+
+  // Who did what to this product (sales, adds, removals), latest first.
+  // Keyed under ["product", id] so any stock change refreshes it too.
+  const movements = useQuery({
+    queryKey: ["product", id, "movements"],
+    queryFn: () => fetchMovements(id),
   });
 
   const status = product ? STATUS[stockStatus(product)] : null;
@@ -99,11 +113,53 @@ export default function Medicins() {
             )}
             {product.batches.map((b) => (
               <Card key={b.id} style={styles.batch}>
-                <Text style={styles.body}>{t("boxes", { count: b.quantity })}</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.body}>{t("boxes", { count: b.quantity })}</Text>
+                  <Text style={styles.muted}>
+                    {t("batchCode", { code: b.code })}
+                    {b.lot_number ? ` · ${t("lotNumberShort", { number: b.lot_number })}` : ""}
+                  </Text>
+                </View>
                 <Badge
                   label={t("expiresOn", { date: formatExpiry(b.expiry_date) })}
                   tone={daysUntil(b.expiry_date) <= expiryDays ? "danger" : "success"}
                 />
+                <Pressable
+                  hitSlop={10}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/labels",
+                      params: { batch: b.id, copies: String(b.quantity) },
+                    })
+                  }
+                >
+                  <MaterialCommunityIcons name="printer-outline" size={22} color={colors.primary} />
+                </Pressable>
+              </Card>
+            ))}
+
+            <Text style={styles.section}>{t("movements")}</Text>
+            {movements.data?.length === 0 && (
+              <Text style={styles.muted}>{t("noMovements")}</Text>
+            )}
+            {movements.data?.map((m) => (
+              <Card key={m.id} style={styles.batch}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.body}>
+                    {t(REASON_LABEL[m.reason] ?? "reasonAdjustment")}
+                    {m.batch_code ? ` · ${m.batch_code}` : ""}
+                  </Text>
+                  <Text style={styles.muted}>
+                    {new Date(m.created_at).toLocaleString(i18n.language, {
+                      dateStyle: "short",
+                      timeStyle: "short",
+                    })}
+                    {m.seller_name ? ` · ${m.seller_name}` : ""}
+                  </Text>
+                </View>
+                <Text style={[styles.body, { color: m.delta > 0 ? colors.success : colors.danger }]}>
+                  {m.delta > 0 ? `+${m.delta}` : m.delta}
+                </Text>
               </Card>
             ))}
           </ScrollView>
@@ -121,6 +177,7 @@ export default function Medicins() {
             visible={sheet !== null}
             mode={sheet ?? "add"}
             product={product}
+            batches={product.batches}
             onClose={() => setSheet(null)}
           />
         </>
@@ -151,8 +208,8 @@ const styles = StyleSheet.create({
   muted: { fontSize: font.small, color: colors.textSecondary },
   batch: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
+    gap: spacing.md,
     minHeight: 44,
   },
   body: { fontSize: font.body, color: colors.text },

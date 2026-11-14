@@ -16,6 +16,10 @@ export function errorKey(error) {
   if (/unable to validate email|invalid format/i.test(message)) return "errInvalidUsername";
   if (message === "insufficient_stock") return "errInsufficientStock";
   if (message === "expiry_required") return "errExpiryRequired";
+  if (message === "batch_not_found") return "errBatchNotFound";
+  if (message === "batch_wrong_product") return "errBatchWrong";
+  if (message === "batch_expired") return "errBatchExpired";
+  if (message === "batch_insufficient") return "errBatchInsufficient";
   if (message === "product_not_found") return "errProductNotFound";
   if (message === "username_taken") return "errNameTaken";
   if (message === "invalid_username") return "errInvalidUsername";
