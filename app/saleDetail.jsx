@@ -3,7 +3,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import Badge from "@/components/Badge";
 import Button from "@/components/Button";
 import Card from "@/components/Card";
@@ -12,6 +12,7 @@ import LoadingState from "@/components/LoadingState";
 import ReturnSheet from "@/components/ReturnSheet";
 import ScreenHeader from "@/components/ScreenHeader";
 import { colors, font, hairline, spacing } from "@/constants/theme";
+import { printReceipt } from "@/services/receipt";
 import { fetchSale, returnStatus } from "@/services/sales";
 import { formatDA } from "@/tools/stock";
 
@@ -27,6 +28,7 @@ export default function SaleDetail() {
   const { id } = useLocalSearchParams();
   const insets = useSafeAreaInsets();
   const [sheet, setSheet] = useState(null); // "return" | "cancel" | null
+  const [printing, setPrinting] = useState(false);
   const { data: sale, isPending, isError, error, refetch } = useQuery({
     queryKey: ["sale", id],
     queryFn: () => fetchSale(id),
@@ -61,6 +63,7 @@ export default function SaleDetail() {
             {sale.seller_name ? (
               <Text style={styles.seller}>{t("soldBy", { name: sale.seller_name })}</Text>
             ) : null}
+            <Badge label={t(sale.payment_method === "card" ? "payCard" : "payCash")} />
             {status === "full" && <Badge label={t("saleCancelled")} tone="danger" />}
             {status === "partial" && <Badge label={t("salePartlyReturned")} tone="warning" />}
           </View>
@@ -119,6 +122,22 @@ export default function SaleDetail() {
               </Card>
             </>
           )}
+
+          <Button
+            title={t("printReceipt")}
+            variant="secondary"
+            loading={printing}
+            onPress={async () => {
+              setPrinting(true);
+              try {
+                await printReceipt(sale.id, t, i18n.language);
+              } catch {
+                Alert.alert(t("printError"));
+              } finally {
+                setPrinting(false);
+              }
+            }}
+          />
 
           {status === "full" ? (
             <Text style={styles.muted}>{t("fullyReturned")}</Text>

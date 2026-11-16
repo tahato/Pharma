@@ -16,6 +16,7 @@ import ReanimatedSwipeable from "react-native-gesture-handler/ReanimatedSwipeabl
 import BarcodeScanner from "@/components/BarcodeScanner";
 import Button from "@/components/Button";
 import Card from "@/components/Card";
+import Chip from "@/components/Chip";
 import EmptyState from "@/components/EmptyState";
 import KeyboardScrollView from "@/components/KeyboardScrollView";
 import ScreenHeader from "@/components/ScreenHeader";
@@ -26,6 +27,7 @@ import useDebounce from "@/lib/useDebounce";
 import { errorText } from "@/services/errors";
 import { invalidateSales } from "@/services/invalidate";
 import { resolveScan, searchProducts } from "@/services/products";
+import { printReceipt } from "@/services/receipt";
 import { createSale } from "@/services/sales";
 import { isLotCode } from "@/tools/batch";
 import { formatDA, formatExpiry } from "@/tools/stock";
@@ -35,9 +37,10 @@ const lineKey = (l) => `${l.product.id}:${l.batch?.id ?? ""}`;
 const stockOf = (l) => (l.batch ? l.batch.quantity : l.product.qty);
 
 export default function Vente() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
+  const [payment, setPayment] = useState("cash"); // "cash" | "card"
   const [query, setQuery] = useState("");
   const [cart, setCart] = useState([]); // [{ product, batch|null, qty }]
   const [confirming, setConfirming] = useState(false);
@@ -133,14 +136,25 @@ export default function Vente() {
       return createSale(
         cart.map((l) => ({ productId: l.product.id, batchId: l.batch?.id, qty: l.qty })),
         saleId.current,
+        payment,
       );
     },
-    onSuccess: () => {
+    onSuccess: (id) => {
       invalidateSales(queryClient);
       saleId.current = null;
       setCart([]);
       setConfirming(false);
-      Alert.alert(t("saleSaved"), formatDA(total));
+      setPayment("cash");
+      Alert.alert(t("saleSaved"), formatDA(total), [
+        { text: t("notNow"), style: "cancel" },
+        {
+          text: t("printReceipt"),
+          onPress: () =>
+            printReceipt(id, t, i18n.language).catch(() =>
+              Alert.alert(t("printError")),
+            ),
+        },
+      ]);
     },
     onError: (e) => {
       setSaleError(errorText(t, e));
@@ -277,6 +291,21 @@ export default function Vente() {
             <Text style={styles.sheetTotal}>{t("total")}</Text>
             <Text style={styles.sheetTotal}>{formatDA(total)}</Text>
           </View>
+          <View style={styles.payRow}>
+            <Text style={styles.price}>{t("paymentMethod")}</Text>
+            <View style={styles.payChips}>
+              <Chip
+                label={t("payCash")}
+                selected={payment === "cash"}
+                onPress={() => setPayment("cash")}
+              />
+              <Chip
+                label={t("payCard")}
+                selected={payment === "card"}
+                onPress={() => setPayment("card")}
+              />
+            </View>
+          </View>
           {saleError ? <Text style={styles.error}>{saleError}</Text> : null}
           <Button
             title={t("confirm")}
@@ -333,6 +362,8 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     gap: spacing.sm,
   },
+  payRow: { gap: spacing.sm },
+  payChips: { flexDirection: "row", gap: spacing.sm },
   totalRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   total: { fontSize: 18, fontWeight: "500", color: colors.text },
   backdrop: { flex: 1, backgroundColor: colors.overlay },

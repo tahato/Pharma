@@ -25,6 +25,10 @@ export function errorKey(error) {
   if (message === "return_not_allowed") return "errReturnNotAllowed";
   if (message === "invalid_reason") return "errReturnReason";
   if (message === "sale_not_found") return "errSaleNotFound";
+  if (message === "invalid_payment_method") return "errPaymentMethod";
+  if (message === "day_already_closed") return "errDayClosed";
+  if (message === "invalid_day") return "errInvalidDay";
+  if (message === "invalid_amount") return "errAmount";
   if (message === "username_taken") return "errNameTaken";
   if (message === "invalid_username") return "errInvalidUsername";
   if (message === "weak_password") return "errWeakPassword";

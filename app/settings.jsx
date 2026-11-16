@@ -126,6 +126,12 @@ export default function Settings() {
             value={t("languageName")}
             onPress={toggleLanguage}
           />
+          <Row
+            icon="cash-register"
+            label={t("dayClosing")}
+            chevron
+            onPress={() => router.push("/closing")}
+          />
           {isOwner && (
             <Row
               icon="account-group-outline"

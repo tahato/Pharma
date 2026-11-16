@@ -10,4 +10,5 @@ export function invalidateSales(queryClient) {
   invalidateStock(queryClient);
   queryClient.invalidateQueries({ queryKey: ["sales"] });
   queryClient.invalidateQueries({ queryKey: ["sale"] });
+  queryClient.invalidateQueries({ queryKey: ["closing"] });
 }

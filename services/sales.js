@@ -3,7 +3,8 @@ import { supabase } from "@/lib/supabase";
 // items: [{ productId, qty, batchId? }]. With a batchId the units come from that
 // batch only; without one, earliest expiry first. saleId makes a retry safe:
 // the same id never creates a second sale.
-export async function createSale(items, saleId) {
+// paymentMethod: "cash" | "card".
+export async function createSale(items, saleId, paymentMethod = "cash") {
   const { data, error } = await supabase.rpc("create_sale", {
     p_items: items.map((i) => ({
       product_id: i.productId,
@@ -11,6 +12,7 @@ export async function createSale(items, saleId) {
       batch_id: i.batchId ?? null,
     })),
     p_sale_id: saleId,
+    p_payment_method: paymentMethod,
   });
   if (error) throw error;
   return data;
@@ -81,7 +83,7 @@ export async function fetchSale(id) {
   const { data, error } = await supabase
     .from("sales")
     .select(
-      "id, number, total, returned_total, created_at, seller_name, " +
+      "id, number, total, returned_total, payment_method, created_at, seller_name, " +
         "sale_items(id, quantity, unit_price, product_id, products(name), sale_return_items(quantity)), " +
         "sale_returns(id, created_at, seller_name, reason, note, refund_total)",
     )

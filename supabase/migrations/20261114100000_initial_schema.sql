@@ -96,7 +96,9 @@ create table public.sales (
   created_at  timestamptz not null default now(),
   seller_name text,
   returned_total numeric(12, 2) not null default 0
-    check (returned_total >= 0 and returned_total <= total)
+    check (returned_total >= 0 and returned_total <= total),
+  payment_method text not null default 'cash'
+    check (payment_method in ('cash', 'card'))
 );
 
 create table public.sale_items (
@@ -146,6 +148,24 @@ create table public.sale_return_items (
   quantity     integer not null check (quantity > 0),
   unit_price   numeric(12, 2) not null check (unit_price >= 0),
   restock      boolean not null
+);
+
+-- One row per closed day (end-of-day cash count). Written ONLY through close_day();
+-- the figures are a snapshot taken when the owner closed the day.
+create table public.day_closings (
+  id            uuid primary key default gen_random_uuid(),
+  day           date not null unique,
+  sales_count   integer not null,
+  cash_sales    numeric(12, 2) not null,
+  card_sales    numeric(12, 2) not null,
+  cash_refunds  numeric(12, 2) not null,
+  card_refunds  numeric(12, 2) not null,
+  expected_cash numeric(12, 2) not null,
+  counted_cash  numeric(12, 2) not null check (counted_cash >= 0),
+  note          text,
+  created_by    uuid references auth.users (id) on delete set null default auth.uid(),
+  seller_name   text,
+  created_at    timestamptz not null default now()
 );
 
 -- One row of settings the owner can change.
@@ -270,11 +290,12 @@ alter table public.stock_movements enable row level security;
 alter table public.app_settings    enable row level security;
 alter table public.sale_returns      enable row level security;
 alter table public.sale_return_items enable row level security;
+alter table public.day_closings      enable row level security;
 
 revoke all on public.profiles, public.products, public.batches, public.sales,
   public.sale_items, public.stock_movements, public.app_settings,
   public.product_stock, public.batch_stock, public.stock_movement_log,
-  public.sale_returns, public.sale_return_items from anon;
+  public.sale_returns, public.sale_return_items, public.day_closings from anon;
 
 -- Everyone signed in can read; writes are limited below or go through functions.
 create policy profiles_select on public.profiles
@@ -290,6 +311,8 @@ create policy sale_items_select on public.sale_items
 create policy stock_movements_select on public.stock_movements
   for select to authenticated using (true);
 create policy app_settings_select on public.app_settings
+  for select to authenticated using (true);
+create policy day_closings_select on public.day_closings
   for select to authenticated using (true);
 create policy sale_returns_select on public.sale_returns
   for select to authenticated using (true);
@@ -473,7 +496,8 @@ end $$;
 -- p_sale_id makes a retry safe: the same id never creates a second sale.
 create function public.create_sale(
   p_items   jsonb,
-  p_sale_id uuid default gen_random_uuid()
+  p_sale_id uuid default gen_random_uuid(),
+  p_payment_method text default 'cash'
 ) returns uuid
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -495,9 +519,12 @@ begin
      or jsonb_array_length(p_items) = 0 then
     raise exception 'empty_sale';
   end if;
+  if p_payment_method is null or p_payment_method not in ('cash', 'card') then
+    raise exception 'invalid_payment_method';
+  end if;
 
-  insert into public.sales (id, created_by, seller_name, total)
-  values (p_sale_id, auth.uid(), public.current_seller_name(), 0);
+  insert into public.sales (id, created_by, seller_name, total, payment_method)
+  values (p_sale_id, auth.uid(), public.current_seller_name(), 0, p_payment_method);
 
   for v_line in
     select x.product_id, x.batch_id, sum(x.quantity)::integer as quantity
@@ -660,6 +687,78 @@ begin
   return p_return_id;
 end $$;
 
+-- The till for one day (pharmacy time, Africa/Algiers). Sales are counted on the
+-- day they were made; refunds on the day they were paid out, by the payment method
+-- of the original sale. Expected cash = cash sales - cash refunds. Also returns the
+-- closing of that day when the owner already made it.
+create function public.day_report(p_day date)
+returns table (
+  sales_count bigint, cash_sales numeric, card_sales numeric,
+  returns_count bigint, cash_refunds numeric, card_refunds numeric,
+  closing_id uuid, counted_cash numeric, expected_cash numeric,
+  closed_at timestamptz, closed_by_name text, note text
+)
+language sql stable set search_path = '' as $$
+  with sl as (
+    select s.payment_method, s.total from public.sales s
+    where (s.created_at at time zone 'Africa/Algiers')::date = p_day
+  ), rf as (
+    select s.payment_method, r.refund_total
+    from public.sale_returns r join public.sales s on s.id = r.sale_id
+    where (r.created_at at time zone 'Africa/Algiers')::date = p_day
+  )
+  select
+    (select count(*) from sl),
+    coalesce((select sum(total) from sl where payment_method = 'cash'), 0),
+    coalesce((select sum(total) from sl where payment_method = 'card'), 0),
+    (select count(*) from rf),
+    coalesce((select sum(refund_total) from rf where payment_method = 'cash'), 0),
+    coalesce((select sum(refund_total) from rf where payment_method = 'card'), 0),
+    c.id, c.counted_cash, c.expected_cash, c.created_at, c.seller_name, c.note
+  from (select 1) x
+  left join public.day_closings c on c.day = p_day
+$$;
+
+-- Owner only: close a day with the cash really counted in the till. A day can be
+-- closed once, never a future day.
+create function public.close_day(
+  p_day          date,
+  p_counted_cash numeric,
+  p_note         text default null
+) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_rep record;
+  v_id  uuid;
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated' using errcode = '42501';
+  end if;
+  if not public.is_owner() then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  if p_day is null or p_day > (now() at time zone 'Africa/Algiers')::date then
+    raise exception 'invalid_day';
+  end if;
+  if p_counted_cash is null or p_counted_cash < 0 then
+    raise exception 'invalid_amount';
+  end if;
+  if exists (select 1 from public.day_closings where day = p_day) then
+    raise exception 'day_already_closed';
+  end if;
+
+  select * into v_rep from public.day_report(p_day);
+  insert into public.day_closings
+    (day, sales_count, cash_sales, card_sales, cash_refunds, card_refunds,
+     expected_cash, counted_cash, note, seller_name)
+  values (p_day, v_rep.sales_count, v_rep.cash_sales, v_rep.card_sales,
+          v_rep.cash_refunds, v_rep.card_refunds,
+          v_rep.cash_sales - v_rep.cash_refunds, p_counted_cash,
+          nullif(btrim(p_note), ''), public.current_seller_name())
+  returning id into v_id;
+  return v_id;
+end $$;
+
 -- Owner only: edit a product, or "delete" it (archive: it disappears from lists,
 -- search, scans and sales, but past sales and movements keep pointing to it).
 create function public.update_product(
@@ -752,7 +851,9 @@ end $$;
 
 revoke all on function public.adjust_stock(uuid, integer, public.movement_reason, date, text, uuid, text) from public, anon;
 revoke all on function public.create_product(text, text, text, numeric, numeric, integer, text, integer, date, text) from public, anon;
-revoke all on function public.create_sale(jsonb, uuid) from public, anon;
+revoke all on function public.create_sale(jsonb, uuid, text) from public, anon;
+revoke all on function public.day_report(date) from public, anon;
+revoke all on function public.close_day(date, numeric, text) from public, anon;
 revoke all on function public.return_sale(uuid, jsonb, text, text, uuid) from public, anon;
 revoke all on function public.update_product(uuid, text, text, text, numeric, numeric, integer, text) from public, anon;
 revoke all on function public.archive_product(uuid) from public, anon;
@@ -762,7 +863,9 @@ revoke all on function public.sales_summary(timestamptz) from public, anon;
 revoke all on function public.sales_by_seller(timestamptz) from public, anon;
 grant execute on function public.adjust_stock(uuid, integer, public.movement_reason, date, text, uuid, text) to authenticated;
 grant execute on function public.create_product(text, text, text, numeric, numeric, integer, text, integer, date, text) to authenticated;
-grant execute on function public.create_sale(jsonb, uuid) to authenticated;
+grant execute on function public.create_sale(jsonb, uuid, text) to authenticated;
+grant execute on function public.day_report(date) to authenticated;
+grant execute on function public.close_day(date, numeric, text) to authenticated;
 grant execute on function public.return_sale(uuid, jsonb, text, text, uuid) to authenticated;
 grant execute on function public.update_product(uuid, text, text, text, numeric, numeric, integer, text) to authenticated;
 grant execute on function public.archive_product(uuid) to authenticated;
