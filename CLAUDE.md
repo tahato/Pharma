@@ -19,7 +19,7 @@ npx expo lint           # must stay clean
 npx tsc --noEmit        # must stay clean
 npm test                # Jest (jest-expo): stock helpers, error mapping, translations
 ```
-Database tests (rollback SQL, run after any schema change): `npx supabase db query --linked -f supabase/tests/<file>.sql` for `stock_logic`, `app_support`, `product_admin`, `team_settings`, `usernames`, `batches`; each must print `TESTS_PASSED`. Security/performance check: `npx supabase db advisors --linked` (the only expected warnings are the 7 `SECURITY DEFINER` functions the app must call as a signed-in user; each checks the caller itself).
+Database tests (rollback SQL, run after any schema change): `npx supabase db query --linked -f supabase/tests/<file>.sql` for `stock_logic`, `app_support`, `product_admin`, `team_settings`, `usernames`, `batches`, `returns`; each must print `TESTS_PASSED`. Security/performance check: `npx supabase db advisors --linked` (the only expected warnings are the 8 `SECURITY DEFINER` functions the app must call as a signed-in user; each checks the caller itself).
 
 ## Structure
 | Path | Role |
@@ -31,7 +31,7 @@ Database tests (rollback SQL, run after any schema change): `npx supabase db que
 | `app/(tabs)/stock.jsx` | Infinite list of `product_stock` (server-side search, filters `?filter=low\|expiring`), barcode scan, FAB -> `/addProducts` |
 | `app/(tabs)/vente.jsx` | Cart (search, scan or type a code to add, swipe-to-remove, `Stepper`), confirmation sheet -> `create_sale` with one idempotent sale id per cart content. A product barcode adds a line (earliest expiry first); a lot code adds a line tied to that batch (key = product + batch), with a soft warning when an earlier batch exists; expired or empty batches are refused |
 | `app/(tabs)/historique.jsx` | Sales by period (today / 7 days / month) with total and seller name; owner-only seller filter (`sales_by_seller`); row -> `/saleDetail` |
-| `app/saleDetail.jsx` | One sale (`?id=`): "Sold by", lines grouped per product, total |
+| `app/saleDetail.jsx` | One sale (`?id=`): "Sold by", lines grouped per product, total, returns list; "Retour client" / "Annuler la vente" open `components/ReturnSheet` -> `return_sale` |
 | `app/medicins.jsx` | Product detail (`?id=`): stock, details, batches (each with its code and a print button), movement log (who did what); Ajouter / Déstocker open `StockAdjustSheet` -> `adjust_stock` (Ajouter takes an optional manufacturer lot number and offers to print the label; Déstocker can target one batch by chip, scan or typed code); pencil (owner only) -> edit |
 | `app/labels.jsx` | Batch labels (`?batch=<id>&copies=<n>`): preview, number of copies, prints through the system print dialog (`expo-print`, HTML from `tools/labels.js`, Code 128 via `jsbarcode`) |
 | `app/addProducts.jsx` | New product (validation, barcode scan, month/year expiry, photo camera/gallery) -> photo upload + `create_product`. Opened with `?id=` it edits the product (owner only: `update_product`, quantity/expiry hidden) and offers "Supprimer" (`archive_product`) |
@@ -44,7 +44,7 @@ Database tests (rollback SQL, run after any schema change): `npx supabase db que
 | `tools/stock.js` | `stockStatus`, expiry helpers, `EXPIRY_ALERT_DAYS` (30), `formatDA`, `formatExpiry`, `localDateString` |
 | `tools/batch.js`, `tools/labels.js` | Lot code helpers (`isLotCode`, `normalizeCode`); label HTML and Code 128 SVG (`buildLabelsHtml`, `LABEL_MM` = 50 x 30 mm) |
 | `tools/i18next.js`, `fr.json`, `en.json` | i18n setup and translations |
-| `supabase/` | `migrations/` (one `initial_schema` file: the complete final schema), `tests/` (rollback SQL tests), `functions/manage-staff` (Deno edge function), `config.toml` |
+| `supabase/` | `migrations/` (`initial_schema` = the base schema; then `return_reason`, `sale_returns`), `tests/` (rollback SQL tests), `functions/manage-staff` (Deno edge function), `config.toml` |
 
 ## Decisions
 - **Sign-in by unique user name** (decided 2026-11-08): no e-mail in the UI. Supabase Auth still needs one, so `lib/username.js` maps a name to a private address `<name>@users.pharmacie.app` (never used for mail; "Confirm email" must stay OFF). `profiles.username` is unique, case-insensitive, 3-30 chars of `a-z 0-9 . _ -` (check `profiles_username_format`, unique index, cannot be edited by users). Display name = the name as typed. The rules exist in three places (`lib/username.js`, `manage-staff`, the migration): change them together. Test: `supabase/tests/usernames.sql` (7 checks).
@@ -97,7 +97,7 @@ A tilted two-tone capsule (white and light blue) on the brand colour `#0E7C9B`, 
 6. Sales: checkout via `create_sale`, barcode scan, sale detail: **done**
 7. Dashboard on real data: **done** (counters and watch list; push notifications not planned)
 8. Roles (owner/staff), team management, editable expiry window: **done**
-9. Hardening and tests: **in progress** (done: advisor review and fix, sales totals fix, Jest tests for helpers/errors/translations/labels, 115 SQL checks; to do: a real-account try-out on a device; dashboard settings below). 10. optional offline; 11. EAS release
+9. Hardening and tests: **in progress** (done: advisor review and fix, sales totals fix, Jest tests for helpers/errors/translations/labels, 139 SQL checks; to do: a real-account try-out on a device; dashboard settings below). 10. optional offline; 11. EAS release
    - Supabase dashboard items to set by hand: minimum password length 8 (Authentication > Sign In / Providers > Email); consider shorter JWT expiry if instant deactivation matters; backups: the free plan has none, paid plans have daily backups, so decide before real data goes in.
 
 ## Database rules (Supabase)
@@ -113,7 +113,8 @@ A tilted two-tone capsule (white and light blue) on the brand colour `#0E7C9B`, 
 - Totals (history header, dashboard today) come from `sales_summary(p_from)` so they stay right with any number of sales; the sales list loads only the latest 200 of a period (`SALES_LIST_LIMIT`).
 - `handle_new_user` is a trigger function: EXECUTE is revoked from public/anon/authenticated so it is not an API endpoint. Create the very first account after any change to it and check that a profile appears (the test login cannot reproduce the auth service's own insert).
 - Batches: `batches.code` (unique, generated), `lot_number` (manufacturer, optional), `initial_quantity`; no uniqueness on (product, expiry). `adjust_stock(p_product_id, p_delta, p_reason, p_expiry, p_note, p_batch_id, p_lot_number)` returns `{batch_id, code}`: adding creates a NEW batch (or tops up `p_batch_id`); removing takes `p_batch_id` only, or earliest expiry first. `create_sale` items accept an optional `batch_id` (errors `batch_not_found`, `batch_wrong_product`, `batch_expired`, `batch_insufficient`). Views: `batch_stock` (scan lookup), `stock_movement_log` (who did what). `sales_by_seller(p_from)` is owner only.
-- Tests: `stock_logic` (27), `app_support` (15), `product_admin` (20), `team_settings` (14), `usernames` (7), `batches` (32) = 115 checks. They create their own users and force roles inside the rolled-back run, so they pass even when real accounts exist.
+- Returns and cancellations (2026-11-16): a sale is never edited. `return_sale(p_sale_id, p_items [{sale_item_id, quantity, restock}], p_reason, p_note, p_return_id)` records a `sale_returns` row + `sale_return_items` (written ONLY by the function; idempotent on the return id), refunds at the price saved on the sale line, and with `restock` puts the units back in their original batch (movement reason `return`); without it (damaged) stock is unchanged. Reason is mandatory: `cashier_error | customer_return | damaged | other`. Cancelling = returning every remaining line. Staff can only return sales of today (Africa/Algiers date); the owner any sale. `sales.returned_total` is kept up to date; `sales_summary` and `sales_by_seller` are NET of returns, by the date of the sale (a cancelled sale counts for nothing). Errors: `return_exceeds_sold`, `return_not_allowed`, `invalid_reason`, `empty_return`, `sale_not_found`, `sale_item_not_found`. Test: `supabase/tests/returns.sql`.
+- Tests: `stock_logic` (27), `app_support` (15), `product_admin` (20), `team_settings` (14), `usernames` (7), `batches` (32), `returns` (24) = 139 checks. They create their own users and force roles inside the rolled-back run, so they pass even when real accounts exist.
 
 ## Rules
 - Android is edge-to-edge, so the keyboard does not resize the window. Any screen with text fields must use `components/KeyboardScrollView` (never `ScrollView` or `KeyboardAvoidingView`); `KeyboardProvider` wraps the app in `app/_layout.jsx`. On full-screen forms without a header, put a fixed `View` of height `insets.top` above the scroll view so the content never scrolls under the status bar (see `components/Form.jsx`). Do not upgrade the keyboard library without regenerating the patch; reference: `C:\workspace\Project_manager\docs\PM_KEYBOARD_CONTEXT.md`.

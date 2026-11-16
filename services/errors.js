@@ -21,6 +21,10 @@ export function errorKey(error) {
   if (message === "batch_expired") return "errBatchExpired";
   if (message === "batch_insufficient") return "errBatchInsufficient";
   if (message === "product_not_found") return "errProductNotFound";
+  if (message === "return_exceeds_sold") return "errReturnExceeds";
+  if (message === "return_not_allowed") return "errReturnNotAllowed";
+  if (message === "invalid_reason") return "errReturnReason";
+  if (message === "sale_not_found") return "errSaleNotFound";
   if (message === "username_taken") return "errNameTaken";
   if (message === "invalid_username") return "errInvalidUsername";
   if (message === "weak_password") return "errWeakPassword";

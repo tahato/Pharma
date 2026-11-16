@@ -58,7 +58,7 @@ export const SALES_LIST_LIMIT = 200;
 export async function fetchSales(days, seller = null) {
   let req = supabase
     .from("sales")
-    .select("id, number, total, created_at, seller_name, sale_items(quantity)")
+    .select("id, number, total, returned_total, created_at, seller_name, sale_items(quantity)")
     .gte("created_at", periodStart(days))
     .order("created_at", { ascending: false })
     .limit(SALES_LIST_LIMIT);
@@ -81,10 +81,38 @@ export async function fetchSale(id) {
   const { data, error } = await supabase
     .from("sales")
     .select(
-      "id, number, total, created_at, seller_name, sale_items(quantity, unit_price, products(name))",
+      "id, number, total, returned_total, created_at, seller_name, " +
+        "sale_items(id, quantity, unit_price, product_id, products(name), sale_return_items(quantity)), " +
+        "sale_returns(id, created_at, seller_name, reason, note, refund_total)",
     )
     .eq("id", id)
+    .order("created_at", { referencedTable: "sale_returns", ascending: false })
     .single();
+  if (error) throw error;
+  return data;
+}
+
+// "none" | "partial" | "full", from the sale's totals.
+export function returnStatus(sale) {
+  const returned = Number(sale.returned_total ?? 0);
+  if (returned <= 0) return "none";
+  return returned >= Number(sale.total) ? "full" : "partial";
+}
+
+// items: [{ saleItemId, quantity, restock }]. returnId makes a retry safe: the
+// same id never records a second return. Cancelling a sale = returning every line.
+export async function returnSale({ saleId, items, reason, note, returnId }) {
+  const { data, error } = await supabase.rpc("return_sale", {
+    p_sale_id: saleId,
+    p_items: items.map((i) => ({
+      sale_item_id: i.saleItemId,
+      quantity: i.quantity,
+      restock: i.restock,
+    })),
+    p_reason: reason,
+    p_note: note?.trim() || null,
+    p_return_id: returnId,
+  });
   if (error) throw error;
   return data;
 }

@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FlatList, StyleSheet, Text, View } from "react-native";
+import Badge from "@/components/Badge";
 import Card from "@/components/Card";
 import Chip from "@/components/Chip";
 import EmptyState from "@/components/EmptyState";
@@ -12,7 +13,7 @@ import LoadingState from "@/components/LoadingState";
 import ScreenHeader from "@/components/ScreenHeader";
 import { colors, font, spacing } from "@/constants/theme";
 import { useAuth } from "@/lib/auth";
-import { fetchSales, fetchSalesBySeller, SALES_LIST_LIMIT } from "@/services/sales";
+import { fetchSales, fetchSalesBySeller, returnStatus, SALES_LIST_LIMIT } from "@/services/sales";
 import { formatDA } from "@/tools/stock";
 
 const PERIODS = [
@@ -126,7 +127,19 @@ export default function Historique() {
                 {item.seller_name ? ` · ${item.seller_name}` : ""}
               </Text>
             </View>
-            <Text style={styles.name}>{formatDA(item.total)}</Text>
+            <View style={styles.amount}>
+              <Text
+                style={[styles.name, returnStatus(item) === "full" && styles.struck]}
+              >
+                {returnStatus(item) === "full"
+                  ? formatDA(item.total)
+                  : formatDA(Number(item.total) - Number(item.returned_total ?? 0))}
+              </Text>
+              {returnStatus(item) === "full" && <Badge label={t("saleCancelled")} tone="danger" />}
+              {returnStatus(item) === "partial" && (
+                <Badge label={t("salePartlyReturned")} tone="warning" />
+              )}
+            </View>
           </Card>
         )}
       />
@@ -154,6 +167,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  amount: { alignItems: "flex-end", gap: 2 },
+  struck: { textDecorationLine: "line-through", color: colors.textSecondary },
   name: { fontSize: font.body, fontWeight: "500", color: colors.text },
   muted: { fontSize: font.small, color: colors.textSecondary },
 });
