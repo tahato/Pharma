@@ -13,6 +13,7 @@ declare
   s1 uuid := gen_random_uuid();
   s2 uuid := gen_random_uuid();
   s3 uuid := gen_random_uuid();
+  s4 uuid := gen_random_uuid();
   ret uuid := gen_random_uuid();
   i1 uuid;
   i2 uuid;
@@ -117,6 +118,16 @@ begin
     get stacked diagnostics msg = message_text;
     assert msg = 'empty_return', format('got: %s', msg);
   end;
+  -- the reason is optional
+  perform public.create_sale(jsonb_build_array(
+    jsonb_build_object('product_id', p2, 'quantity', 1)), s4);
+  ret := gen_random_uuid();
+  perform public.return_sale(s4, jsonb_build_array(
+    jsonb_build_object('sale_item_id', (select id from public.sale_items where sale_id = s4),
+                       'quantity', 1, 'restock', true)), null, null, ret);
+  assert (select reason from public.sale_returns where id = ret) is null, 'no reason is fine';
+  assert (select returned_total from public.sales where id = s4) = 50, 'refunded without a reason';
+  checks := checks + 2;
   begin
     perform public.return_sale(gen_random_uuid(), jsonb_build_array(
       jsonb_build_object('sale_item_id', i1, 'quantity', 1)), 'other');

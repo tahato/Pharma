@@ -175,7 +175,7 @@
   "cancelSale": "Cancel sale",
   "returnTitle": "Customer return",
   "cancelTitle": "Cancel sale",
-  "returnReason": "Reason",
+  "returnReasonOptional": "Reason (optional)",
   "returnReasonCashier": "Cashier error",
   "returnReasonCustomer": "Customer return",
   "returnReasonDamaged": "Damaged product",

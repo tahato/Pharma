@@ -106,7 +106,7 @@ export default function SaleDetail() {
                     style={[styles.line, i === all.length - 1 && { borderBottomWidth: 0 }]}
                   >
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.name}>{t(REASON_LABEL[r.reason] ?? "returnReasonOther")}</Text>
+                      <Text style={styles.name}>{t(REASON_LABEL[r.reason] ?? "returnItems")}</Text>
                       <Text style={styles.muted}>
                         {formatWhen(r.created_at)}
                         {r.seller_name ? ` · ${r.seller_name}` : ""}

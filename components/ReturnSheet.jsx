@@ -51,7 +51,7 @@ export default function ReturnSheet({ visible, mode, sale, onClose }) {
   const groups = useMemo(() => returnableGroups(sale), [sale]);
   const [qty, setQty] = useState({});
   const [restock, setRestock] = useState({});
-  const [reason, setReason] = useState("customer_return");
+  const [reason, setReason] = useState(null); // optional
   const [note, setNote] = useState("");
   const [error, setError] = useState(null);
   const returnId = useRef(null);
@@ -66,7 +66,7 @@ export default function ReturnSheet({ visible, mode, sale, onClose }) {
     }
     setQty(q);
     setRestock(r);
-    setReason(mode === "cancel" ? "cashier_error" : "customer_return");
+    setReason(null);
     setNote("");
     setError(null);
     returnId.current = null;
@@ -83,10 +83,12 @@ export default function ReturnSheet({ visible, mode, sale, onClose }) {
 
   const refund = groups.reduce((s, g) => s + (qty[g.key] ?? 0) * g.unitPrice, 0);
 
+  // Tapping the chosen reason again clears it (the reason is optional).
   const chooseReason = (key) => {
-    setReason(key);
-    // Damaged boxes do not go back on the shelf; every other reason does.
-    setRestock(Object.fromEntries(groups.map((g) => [g.key, key !== "damaged"])));
+    const next = reason === key ? null : key;
+    setReason(next);
+    // Damaged boxes do not go back on the shelf; every other choice does.
+    setRestock(Object.fromEntries(groups.map((g) => [g.key, next !== "damaged"])));
   };
 
   const submit = () => {
@@ -159,7 +161,7 @@ export default function ReturnSheet({ visible, mode, sale, onClose }) {
               </View>
             ))}
 
-            <Text style={styles.sectionLabel}>{t("returnReason")}</Text>
+            <Text style={styles.sectionLabel}>{t("returnReasonOptional")}</Text>
             <View style={styles.chips}>
               {REASONS.map((r) => (
                 <Chip

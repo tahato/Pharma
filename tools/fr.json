@@ -175,7 +175,7 @@
   "cancelSale": "Annuler la vente",
   "returnTitle": "Retour client",
   "cancelTitle": "Annuler la vente",
-  "returnReason": "Motif",
+  "returnReasonOptional": "Motif (facultatif)",
   "returnReasonCashier": "Erreur de caisse",
   "returnReasonCustomer": "Retour client",
   "returnReasonDamaged": "Produit endommagé",
