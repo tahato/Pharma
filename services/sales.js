@@ -52,6 +52,21 @@ async function fetchSellerSummary(days, seller) {
   return { count: row?.count ?? 0, total: row?.total ?? 0 };
 }
 
+// Owner only: revenue, cost and margin of the period, net of returns. Only sale
+// lines with a known cost are counted; linesWithoutCost reports the others.
+export async function fetchProfit(days) {
+  const { data, error } = await supabase
+    .rpc("profit_summary", { p_from: periodStart(days) })
+    .single();
+  if (error) throw error;
+  return {
+    revenue: Number(data.revenue),
+    cost: Number(data.cost),
+    margin: Number(data.margin),
+    linesWithoutCost: Number(data.lines_without_cost),
+  };
+}
+
 export const SALES_LIST_LIMIT = 200;
 
 // days = 0 means today only; 6 = the last 7 days including today.
@@ -84,7 +99,7 @@ export async function fetchSale(id) {
     .from("sales")
     .select(
       "id, number, total, returned_total, payment_method, created_at, seller_name, " +
-        "sale_items(id, quantity, unit_price, product_id, products(name), sale_return_items(quantity)), " +
+        "sale_items(id, quantity, unit_price, product_id, products(name), sale_return_items(quantity), sale_item_costs(unit_cost)), " +
         "sale_returns(id, created_at, seller_name, reason, note, refund_total)",
     )
     .eq("id", id)

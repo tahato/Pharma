@@ -4,6 +4,7 @@ export function invalidateStock(queryClient) {
   queryClient.invalidateQueries({ queryKey: ["product"] });
   queryClient.invalidateQueries({ queryKey: ["productSearch"] });
   queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+  queryClient.invalidateQueries({ queryKey: ["purchases"] });
 }
 
 export function invalidateSales(queryClient) {

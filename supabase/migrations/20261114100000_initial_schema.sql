@@ -73,6 +73,16 @@ create table public.products (
 create unique index products_barcode_active on public.products (barcode)
   where archived_at is null;
 
+-- Who supplies the stock. Managed by the owner; everyone can pick one when
+-- receiving stock.
+create table public.suppliers (
+  id         uuid primary key default gen_random_uuid(),
+  name       text not null check (length(btrim(name)) > 0),
+  phone      text,
+  created_at timestamptz not null default now()
+);
+create unique index suppliers_name_key on public.suppliers (lower(btrim(name)));
+
 -- One batch per delivery. code is printed on optional labels and can be typed;
 -- lot_number is the manufacturer's.
 create table public.batches (
@@ -84,7 +94,15 @@ create table public.batches (
   code             text not null default public.new_batch_code(),
   lot_number       text,
   initial_quantity integer not null default 0 check (initial_quantity >= 0),
+  supplier_id      uuid references public.suppliers (id) on delete set null,
   constraint batches_code_key unique (code)
+);
+
+-- What one box of the batch cost. OWNER ONLY (staff cannot read it); written by
+-- adjust_stock. A batch without a row has no known cost.
+create table public.batch_costs (
+  batch_id  uuid primary key references public.batches (id) on delete cascade,
+  unit_cost numeric(12, 2) not null check (unit_cost >= 0)
 );
 
 -- seller_name keeps the seller's name even if the account is later deleted.
@@ -108,6 +126,13 @@ create table public.sale_items (
   batch_id    uuid not null references public.batches (id) on delete restrict,
   quantity    integer not null check (quantity > 0),
   unit_price  numeric(12, 2) not null check (unit_price >= 0)
+);
+
+-- The cost of the batch sold, copied when the sale is made, so the margin of an
+-- old sale never changes. OWNER ONLY; written by create_sale.
+create table public.sale_item_costs (
+  sale_item_id uuid primary key references public.sale_items (id) on delete cascade,
+  unit_cost    numeric(12, 2) not null check (unit_cost >= 0)
 );
 
 create table public.stock_movements (
@@ -279,6 +304,18 @@ from public.stock_movements m
 join public.products p on p.id = m.product_id
 left join public.batches b on b.id = m.batch_id;
 
+-- Deliveries received: one row per batch. unit_cost is null for staff (owner-only
+-- table) and for batches without a known cost.
+create view public.purchase_log with (security_invoker = true) as
+select
+  b.id, b.received_at, b.code, b.lot_number, b.initial_quantity as quantity,
+  b.expiry_date, b.product_id, p.name as product_name,
+  b.supplier_id, sp.name as supplier_name, c.unit_cost
+from public.batches b
+join public.products p on p.id = b.product_id
+left join public.suppliers sp on sp.id = b.supplier_id
+left join public.batch_costs c on c.batch_id = b.id;
+
 -- ----------------------------------------------------------------- security
 
 alter table public.profiles        enable row level security;
@@ -291,11 +328,15 @@ alter table public.app_settings    enable row level security;
 alter table public.sale_returns      enable row level security;
 alter table public.sale_return_items enable row level security;
 alter table public.day_closings      enable row level security;
+alter table public.suppliers         enable row level security;
+alter table public.batch_costs       enable row level security;
+alter table public.sale_item_costs   enable row level security;
 
 revoke all on public.profiles, public.products, public.batches, public.sales,
   public.sale_items, public.stock_movements, public.app_settings,
   public.product_stock, public.batch_stock, public.stock_movement_log,
-  public.sale_returns, public.sale_return_items, public.day_closings from anon;
+  public.sale_returns, public.sale_return_items, public.day_closings,
+  public.suppliers, public.batch_costs, public.sale_item_costs, public.purchase_log from anon;
 
 -- Everyone signed in can read; writes are limited below or go through functions.
 create policy profiles_select on public.profiles
@@ -314,6 +355,18 @@ create policy app_settings_select on public.app_settings
   for select to authenticated using (true);
 create policy day_closings_select on public.day_closings
   for select to authenticated using (true);
+create policy suppliers_select on public.suppliers
+  for select to authenticated using (true);
+create policy suppliers_insert_owner on public.suppliers
+  for insert to authenticated with check (public.is_owner());
+create policy suppliers_update_owner on public.suppliers
+  for update to authenticated using (public.is_owner()) with check (public.is_owner());
+create policy suppliers_delete_owner on public.suppliers
+  for delete to authenticated using (public.is_owner());
+create policy batch_costs_select_owner on public.batch_costs
+  for select to authenticated using (public.is_owner());
+create policy sale_item_costs_select_owner on public.sale_item_costs
+  for select to authenticated using (public.is_owner());
 create policy sale_returns_select on public.sale_returns
   for select to authenticated using (true);
 create policy sale_return_items_select on public.sale_return_items
@@ -360,7 +413,9 @@ create function public.adjust_stock(
   p_expiry     date default null,
   p_note       text default null,
   p_batch_id   uuid default null,
-  p_lot_number text default null
+  p_lot_number text default null,
+  p_unit_cost  numeric default null,
+  p_supplier_id uuid default null
 ) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -376,6 +431,13 @@ begin
   end if;
   if p_delta is null or p_delta = 0 then
     raise exception 'invalid_quantity';
+  end if;
+  if p_unit_cost is not null and p_unit_cost < 0 then
+    raise exception 'invalid_amount';
+  end if;
+  if p_supplier_id is not null
+     and not exists (select 1 from public.suppliers where id = p_supplier_id) then
+    raise exception 'supplier_not_found';
   end if;
   if not exists (
     select 1 from public.products where id = p_product_id and archived_at is null
@@ -403,9 +465,14 @@ begin
       if p_expiry is null then
         raise exception 'expiry_required';
       end if;
-      insert into public.batches (product_id, quantity, initial_quantity, expiry_date, lot_number)
-      values (p_product_id, p_delta, p_delta, p_expiry, nullif(btrim(p_lot_number), ''))
+      insert into public.batches
+        (product_id, quantity, initial_quantity, expiry_date, lot_number, supplier_id)
+      values (p_product_id, p_delta, p_delta, p_expiry, nullif(btrim(p_lot_number), ''),
+              p_supplier_id)
       returning id, code into v_batch_id, v_code;
+      if p_unit_cost is not null then
+        insert into public.batch_costs (batch_id, unit_cost) values (v_batch_id, p_unit_cost);
+      end if;
     end if;
 
     insert into public.stock_movements (product_id, batch_id, delta, reason, note, seller_name)
@@ -484,7 +551,8 @@ begin
   returning id into v_id;
 
   if coalesce(p_qty, 0) > 0 then
-    perform public.adjust_stock(v_id, p_qty, 'purchase', p_expiry, null, null, p_lot_number);
+    perform public.adjust_stock(v_id, p_qty, 'purchase', p_expiry, null, null, p_lot_number,
+                                nullif(coalesce(p_price_ht, 0), 0));
   end if;
   return v_id;
 end $$;
@@ -592,6 +660,12 @@ begin
       end if;
     end if;
   end loop;
+
+  insert into public.sale_item_costs (sale_item_id, unit_cost)
+  select si.id, bc.unit_cost
+  from public.sale_items si
+  join public.batch_costs bc on bc.batch_id = si.batch_id
+  where si.sale_id = p_sale_id;
 
   update public.sales set total = v_total where id = p_sale_id;
   return p_sale_id;
@@ -759,6 +833,50 @@ begin
   return v_id;
 end $$;
 
+-- Owner only: deliveries received since p_from and what they cost (deliveries
+-- without a known cost count as 0).
+create function public.purchases_summary(p_from timestamptz)
+returns table (deliveries bigint, total_cost numeric)
+language plpgsql stable set search_path = '' as $$
+begin
+  if not public.is_owner() then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  return query
+    select count(*), coalesce(sum(b.initial_quantity * c.unit_cost), 0)
+    from public.batches b
+    left join public.batch_costs c on c.batch_id = b.id
+    where b.received_at >= p_from;
+end $$;
+
+-- Owner only: revenue, cost and margin of the sales since p_from, net of returns.
+-- Only lines whose cost is known are counted; the others are reported apart.
+create function public.profit_summary(p_from timestamptz)
+returns table (revenue numeric, cost numeric, margin numeric, lines_without_cost bigint)
+language plpgsql stable set search_path = '' as $$
+begin
+  if not public.is_owner() then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  return query
+    with li as (
+      select si.unit_price, c.unit_cost,
+             si.quantity - coalesce(
+               (select sum(ri.quantity) from public.sale_return_items ri
+                where ri.sale_item_id = si.id), 0) as qty
+      from public.sale_items si
+      join public.sales s on s.id = si.sale_id
+      left join public.sale_item_costs c on c.sale_item_id = si.id
+      where s.created_at >= p_from
+    )
+    select coalesce(sum(li.unit_price * li.qty) filter (where li.unit_cost is not null), 0),
+           coalesce(sum(li.unit_cost * li.qty) filter (where li.unit_cost is not null), 0),
+           coalesce(sum((li.unit_price - li.unit_cost) * li.qty)
+                    filter (where li.unit_cost is not null), 0),
+           count(*) filter (where li.unit_cost is null and li.qty > 0)
+    from li;
+end $$;
+
 -- Owner only: edit a product, or "delete" it (archive: it disappears from lists,
 -- search, scans and sales, but past sales and movements keep pointing to it).
 create function public.update_product(
@@ -849,7 +967,9 @@ begin
     order by 4 desc;
 end $$;
 
-revoke all on function public.adjust_stock(uuid, integer, public.movement_reason, date, text, uuid, text) from public, anon;
+revoke all on function public.adjust_stock(uuid, integer, public.movement_reason, date, text, uuid, text, numeric, uuid) from public, anon;
+revoke all on function public.purchases_summary(timestamptz) from public, anon;
+revoke all on function public.profit_summary(timestamptz) from public, anon;
 revoke all on function public.create_product(text, text, text, numeric, numeric, integer, text, integer, date, text) from public, anon;
 revoke all on function public.create_sale(jsonb, uuid, text) from public, anon;
 revoke all on function public.day_report(date) from public, anon;
@@ -861,7 +981,9 @@ revoke all on function public.set_user_role(uuid, public.app_role) from public, 
 revoke all on function public.is_owner() from public, anon;
 revoke all on function public.sales_summary(timestamptz) from public, anon;
 revoke all on function public.sales_by_seller(timestamptz) from public, anon;
-grant execute on function public.adjust_stock(uuid, integer, public.movement_reason, date, text, uuid, text) to authenticated;
+grant execute on function public.adjust_stock(uuid, integer, public.movement_reason, date, text, uuid, text, numeric, uuid) to authenticated;
+grant execute on function public.purchases_summary(timestamptz) to authenticated;
+grant execute on function public.profit_summary(timestamptz) to authenticated;
 grant execute on function public.create_product(text, text, text, numeric, numeric, integer, text, integer, date, text) to authenticated;
 grant execute on function public.create_sale(jsonb, uuid, text) to authenticated;
 grant execute on function public.day_report(date) to authenticated;

@@ -12,6 +12,7 @@ import LoadingState from "@/components/LoadingState";
 import ReturnSheet from "@/components/ReturnSheet";
 import ScreenHeader from "@/components/ScreenHeader";
 import { colors, font, hairline, spacing } from "@/constants/theme";
+import { useAuth } from "@/lib/auth";
 import { printReceipt } from "@/services/receipt";
 import { fetchSale, returnStatus } from "@/services/sales";
 import { formatDA } from "@/tools/stock";
@@ -26,6 +27,7 @@ const REASON_LABEL = {
 export default function SaleDetail() {
   const { t, i18n } = useTranslation();
   const { id } = useLocalSearchParams();
+  const { isOwner } = useAuth();
   const insets = useSafeAreaInsets();
   const [sheet, setSheet] = useState(null); // "return" | "cancel" | null
   const [printing, setPrinting] = useState(false);
@@ -41,6 +43,21 @@ export default function SaleDetail() {
     const existing = lines.find((l) => l.name === name && l.unitPrice === item.unit_price);
     if (existing) existing.quantity += item.quantity;
     else lines.push({ name, quantity: item.quantity, unitPrice: item.unit_price });
+  }
+
+  // Owner only (staff cannot read the costs): margin of the units not returned,
+  // over the lines whose cost is known.
+  const margin = { value: 0, known: 0, unknown: 0 };
+  for (const item of sale?.sale_items ?? []) {
+    const returnedQty = (item.sale_return_items ?? []).reduce((s, r) => s + r.quantity, 0);
+    const qty = item.quantity - returnedQty;
+    if (qty <= 0) continue;
+    if (item.sale_item_costs) {
+      margin.known += 1;
+      margin.value += qty * (Number(item.unit_price) - Number(item.sale_item_costs.unit_cost));
+    } else {
+      margin.unknown += 1;
+    }
   }
 
   const status = sale ? returnStatus(sale) : "none";
@@ -98,6 +115,20 @@ export default function SaleDetail() {
               </>
             )}
           </Card>
+
+          {isOwner && margin.known > 0 && (
+            <Card>
+              <View style={[styles.line, { borderBottomWidth: 0 }]}>
+                <Text style={styles.muted}>{t("marginLabel")}</Text>
+                <Text style={[styles.name, { color: margin.value >= 0 ? colors.success : colors.danger }]}>
+                  {formatDA(margin.value)}
+                </Text>
+              </View>
+              {margin.unknown > 0 && (
+                <Text style={styles.muted}>{t("linesNoCost", { count: margin.unknown })}</Text>
+              )}
+            </Card>
+          )}
 
           {(sale.sale_returns?.length ?? 0) > 0 && (
             <>

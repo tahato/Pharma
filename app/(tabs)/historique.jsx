@@ -13,7 +13,13 @@ import LoadingState from "@/components/LoadingState";
 import ScreenHeader from "@/components/ScreenHeader";
 import { colors, font, spacing } from "@/constants/theme";
 import { useAuth } from "@/lib/auth";
-import { fetchSales, fetchSalesBySeller, returnStatus, SALES_LIST_LIMIT } from "@/services/sales";
+import {
+  fetchProfit,
+  fetchSales,
+  fetchSalesBySeller,
+  returnStatus,
+  SALES_LIST_LIMIT,
+} from "@/services/sales";
 import { formatDA } from "@/tools/stock";
 
 const PERIODS = [
@@ -37,6 +43,12 @@ export default function Historique() {
   const sellers = useQuery({
     queryKey: ["sales", "sellers", period],
     queryFn: () => fetchSalesBySeller(days),
+    enabled: isOwner,
+  });
+  // Owner only: margin of the period (not shown when filtering one seller).
+  const profit = useQuery({
+    queryKey: ["sales", "profit", period],
+    queryFn: () => fetchProfit(days),
     enabled: isOwner,
   });
   const sales = data?.sales ?? [];
@@ -90,6 +102,14 @@ export default function Historique() {
             {data && (
               <Text style={styles.summary}>
                 {t("salesCount", { count: data.summary.count })} · {formatDA(data.summary.total)}
+              </Text>
+            )}
+            {isOwner && !seller && profit.data && profit.data.revenue > 0 && (
+              <Text style={styles.summary}>
+                {t("marginSummary", { amount: formatDA(profit.data.margin) })}
+                {profit.data.linesWithoutCost > 0
+                  ? ` · ${t("linesNoCost", { count: profit.data.linesWithoutCost })}`
+                  : ""}
               </Text>
             )}
             {data && data.summary.count > SALES_LIST_LIMIT && (

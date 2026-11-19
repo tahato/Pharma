@@ -133,12 +133,26 @@ export default function Settings() {
             onPress={() => router.push("/closing")}
           />
           {isOwner && (
-            <Row
-              icon="account-group-outline"
-              label={t("team")}
-              chevron
-              onPress={() => router.push("/team")}
-            />
+            <>
+              <Row
+                icon="truck-outline"
+                label={t("suppliers")}
+                chevron
+                onPress={() => router.push("/suppliers")}
+              />
+              <Row
+                icon="truck-delivery-outline"
+                label={t("purchases")}
+                chevron
+                onPress={() => router.push("/purchases")}
+              />
+              <Row
+                icon="account-group-outline"
+                label={t("team")}
+                chevron
+                onPress={() => router.push("/team")}
+              />
+            </>
           )}
           <Row
             icon="bell-outline"

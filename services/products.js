@@ -47,7 +47,9 @@ export async function fetchProduct(id) {
     supabase.from("product_stock").select("*").eq("id", id).single(),
     supabase
       .from("batches")
-      .select("id, code, lot_number, quantity, initial_quantity, expiry_date")
+      .select(
+        "id, code, lot_number, quantity, initial_quantity, expiry_date, suppliers(name), batch_costs(unit_cost)",
+      )
       .eq("product_id", id)
       .gt("quantity", 0)
       .order("expiry_date"),
@@ -192,8 +194,18 @@ export async function archiveProduct(id) {
 
 // delta > 0 adds a new batch (expiry required, optional manufacturer lot number);
 // delta < 0 removes from batchId, or earliest expiry first without one.
-// Returns { batch_id, code } of the new batch when adding.
-export async function adjustStock({ productId, delta, reason, expiry, batchId, lotNumber }) {
+// Returns { batch_id, code } of the new batch when adding. unitCost (cost of one
+// box, owner-only data) and supplierId are saved on a NEW batch only.
+export async function adjustStock({
+  productId,
+  delta,
+  reason,
+  expiry,
+  batchId,
+  lotNumber,
+  unitCost,
+  supplierId,
+}) {
   const { data, error } = await supabase.rpc("adjust_stock", {
     p_product_id: productId,
     p_delta: delta,
@@ -201,6 +213,8 @@ export async function adjustStock({ productId, delta, reason, expiry, batchId, l
     p_expiry: expiry ?? null,
     p_batch_id: batchId ?? null,
     p_lot_number: lotNumber?.trim() || null,
+    p_unit_cost: unitCost ?? null,
+    p_supplier_id: supplierId ?? null,
   });
   if (error) throw error;
   return data;

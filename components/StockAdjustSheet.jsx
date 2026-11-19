@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -14,8 +14,9 @@ import { colors, font, radius, spacing } from "@/constants/theme";
 import { errorText } from "@/services/errors";
 import { invalidateStock } from "@/services/invalidate";
 import { adjustStock } from "@/services/products";
+import { fetchSuppliers } from "@/services/suppliers";
 import { normalizeCode } from "@/tools/batch";
-import { formatExpiry } from "@/tools/stock";
+import { formatExpiry, formatPriceInput, parseDecimal } from "@/tools/stock";
 
 // mode: "add" (new batch, needs an expiry; offers to print its label) or
 // "remove" (from a chosen batch, or earliest expiry first).
@@ -27,10 +28,13 @@ export default function StockAdjustSheet({ visible, mode, product, batches = [],
   const [qty, setQty] = useState("");
   const [expiry, setExpiry] = useState(null);
   const [lotNumber, setLotNumber] = useState("");
+  const [cost, setCost] = useState("");
+  const [supplierId, setSupplierId] = useState(null);
   const [reason, setReason] = useState("adjustment");
   const [batchId, setBatchId] = useState(null); // null = earliest expiry first
   const [codeText, setCodeText] = useState("");
   const [error, setError] = useState(null);
+  const priceHt = product?.price_ht;
   const [pickingDate, setPickingDate] = useState(false);
   const [scanning, setScanning] = useState(false);
 
@@ -39,12 +43,20 @@ export default function StockAdjustSheet({ visible, mode, product, batches = [],
       setQty("");
       setExpiry(null);
       setLotNumber("");
+      setCost(Number(priceHt) > 0 ? formatPriceInput(priceHt) : "");
+      setSupplierId(null);
       setReason("adjustment");
       setBatchId(null);
       setCodeText("");
       setError(null);
     }
-  }, [visible]);
+  }, [visible, priceHt]);
+
+  const suppliers = useQuery({
+    queryKey: ["suppliers"],
+    queryFn: fetchSuppliers,
+    enabled: visible && mode === "add",
+  });
 
   const mutation = useMutation({
     mutationFn: adjustStock,
@@ -80,6 +92,10 @@ export default function StockAdjustSheet({ visible, mode, product, batches = [],
     const n = Number(qty);
     if (!Number.isInteger(n) || n <= 0) return setError(t("errNumber"));
     if (mode === "add" && !expiry) return setError(t("errExpiryRequired"));
+    const unitCost = cost.trim() === "" ? null : parseDecimal(cost);
+    if (mode === "add" && unitCost !== null && (Number.isNaN(unitCost) || unitCost < 0)) {
+      return setError(t("errAmount"));
+    }
     if (mode === "remove") {
       if (codeText.trim() && !batchId) return setError(t("errBatchNotFound"));
       const chosen = batches.find((b) => b.id === batchId);
@@ -92,6 +108,8 @@ export default function StockAdjustSheet({ visible, mode, product, batches = [],
       reason: mode === "add" ? "purchase" : reason,
       expiry: mode === "add" ? expiry : null,
       lotNumber: mode === "add" ? lotNumber : null,
+      unitCost: mode === "add" ? unitCost : null,
+      supplierId: mode === "add" ? supplierId : null,
       batchId: mode === "remove" ? batchId : null,
     });
   };
@@ -141,6 +159,32 @@ export default function StockAdjustSheet({ visible, mode, product, batches = [],
                   autoCapitalize="characters"
                   autoCorrect={false}
                 />
+                <TextField
+                  label={t("unitCost")}
+                  value={cost}
+                  onChangeText={setCost}
+                  keyboardType="decimal-pad"
+                />
+                {(suppliers.data?.length ?? 0) > 0 && (
+                  <>
+                    <Text style={styles.sectionLabel}>{t("supplier")}</Text>
+                    <View style={styles.chips}>
+                      <Chip
+                        label={t("noSupplier")}
+                        selected={supplierId === null}
+                        onPress={() => setSupplierId(null)}
+                      />
+                      {suppliers.data.map((sp) => (
+                        <Chip
+                          key={sp.id}
+                          label={sp.name}
+                          selected={supplierId === sp.id}
+                          onPress={() => setSupplierId(sp.id)}
+                        />
+                      ))}
+                    </View>
+                  </>
+                )}
               </>
             ) : (
               <>

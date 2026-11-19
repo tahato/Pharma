@@ -29,6 +29,8 @@ export function errorKey(error) {
   if (message === "day_already_closed") return "errDayClosed";
   if (message === "invalid_day") return "errInvalidDay";
   if (message === "invalid_amount") return "errAmount";
+  if (message === "supplier_not_found") return "errSupplierNotFound";
+  if (/suppliers_name_key/.test(message)) return "errSupplierTaken";
   if (message === "username_taken") return "errNameTaken";
   if (message === "invalid_username") return "errInvalidUsername";
   if (message === "weak_password") return "errWeakPassword";

@@ -120,6 +120,15 @@ export default function Medicins() {
                     {t("batchCode", { code: b.code })}
                     {b.lot_number ? ` · ${t("lotNumberShort", { number: b.lot_number })}` : ""}
                   </Text>
+                  {b.suppliers?.name || (isOwner && b.batch_costs) ? (
+                    <Text style={styles.muted}>
+                      {b.suppliers?.name ?? ""}
+                      {b.suppliers?.name && isOwner && b.batch_costs ? " · " : ""}
+                      {isOwner && b.batch_costs
+                        ? `${t("costLabel")} ${formatDA(b.batch_costs.unit_cost)}`
+                        : ""}
+                    </Text>
+                  ) : null}
                 </View>
                 <Badge
                   label={t("expiresOn", { date: formatExpiry(b.expiry_date) })}

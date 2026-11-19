@@ -17,6 +17,8 @@ describe("errorKey", () => {
     [{ message: "day_already_closed" }, "errDayClosed"],
     [{ message: "invalid_day" }, "errInvalidDay"],
     [{ message: "invalid_amount" }, "errAmount"],
+    [{ message: "supplier_not_found" }, "errSupplierNotFound"],
+    [{ message: 'duplicate key value violates unique constraint "suppliers_name_key"', code: "23505" }, "errSupplierTaken"],
     [{ message: "forbidden" }, "errForbidden"],
     [{ message: "permission denied for table x", code: "42501" }, "errForbidden"],
     [{ message: "duplicate key", code: "23505" }, "errBarcodeTaken"],
