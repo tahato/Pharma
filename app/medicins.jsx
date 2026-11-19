@@ -35,6 +35,7 @@ const REASON_LABEL = {
   purchase: "reasonPurchase",
   sale: "reasonSale",
   return: "reasonReturn",
+  inventory: "reasonInventory",
   adjustment: "reasonAdjustment",
   expired: "reasonExpired",
 };

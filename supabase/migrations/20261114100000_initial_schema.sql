@@ -8,7 +8,7 @@
 create extension if not exists pg_trgm with schema extensions;
 
 create type public.app_role as enum ('owner', 'staff');
-create type public.movement_reason as enum ('purchase', 'sale', 'adjustment', 'expired', 'return');
+create type public.movement_reason as enum ('purchase', 'sale', 'adjustment', 'expired', 'return', 'inventory');
 
 -- ------------------------------------------------------------ small helpers
 
@@ -193,6 +193,38 @@ create table public.day_closings (
   created_at    timestamptz not null default now()
 );
 
+-- Inventory count: a session where batches are counted on the shelf. Nothing
+-- changes in stock until the owner applies it. Written ONLY through the
+-- start_count / set_count_line / apply_count / cancel_count functions.
+create table public.stock_counts (
+  id             uuid primary key default gen_random_uuid(),
+  status         text not null default 'open'
+    check (status in ('open', 'applied', 'cancelled')),
+  note           text,
+  created_by     uuid references auth.users (id) on delete set null default auth.uid(),
+  seller_name    text,
+  created_at     timestamptz not null default now(),
+  closed_at      timestamptz,
+  closed_by_name text
+);
+-- Only one count can be open at a time.
+create unique index stock_counts_one_open on public.stock_counts ((true))
+  where status = 'open';
+
+-- expected_qty is the quantity in the app when the batch was counted; the
+-- difference (counted - expected) is what gets applied.
+create table public.stock_count_items (
+  id          uuid primary key default gen_random_uuid(),
+  count_id    uuid not null references public.stock_counts (id) on delete cascade,
+  batch_id    uuid not null references public.batches (id) on delete cascade,
+  product_id  uuid not null references public.products (id) on delete restrict,
+  expected_qty integer not null check (expected_qty >= 0),
+  counted_qty  integer not null check (counted_qty >= 0),
+  counted_by_name text,
+  updated_at  timestamptz not null default now(),
+  constraint stock_count_items_unique unique (count_id, batch_id)
+);
+
 -- One row of settings the owner can change.
 create table public.app_settings (
   id                 boolean primary key default true check (id),
@@ -316,6 +348,17 @@ join public.products p on p.id = b.product_id
 left join public.suppliers sp on sp.id = b.supplier_id
 left join public.batch_costs c on c.batch_id = b.id;
 
+-- The lines of a count with their product and batch.
+create view public.stock_count_lines with (security_invoker = true) as
+select
+  i.id, i.count_id, i.batch_id, i.product_id, p.name as product_name,
+  b.code, b.expiry_date, (b.expiry_date < current_date) as is_expired,
+  i.expected_qty, i.counted_qty, i.counted_qty - i.expected_qty as difference,
+  i.counted_by_name, i.updated_at
+from public.stock_count_items i
+join public.products p on p.id = i.product_id
+join public.batches b on b.id = i.batch_id;
+
 -- ----------------------------------------------------------------- security
 
 alter table public.profiles        enable row level security;
@@ -331,12 +374,15 @@ alter table public.day_closings      enable row level security;
 alter table public.suppliers         enable row level security;
 alter table public.batch_costs       enable row level security;
 alter table public.sale_item_costs   enable row level security;
+alter table public.stock_counts      enable row level security;
+alter table public.stock_count_items enable row level security;
 
 revoke all on public.profiles, public.products, public.batches, public.sales,
   public.sale_items, public.stock_movements, public.app_settings,
   public.product_stock, public.batch_stock, public.stock_movement_log,
   public.sale_returns, public.sale_return_items, public.day_closings,
-  public.suppliers, public.batch_costs, public.sale_item_costs, public.purchase_log from anon;
+  public.suppliers, public.batch_costs, public.sale_item_costs, public.purchase_log,
+  public.stock_counts, public.stock_count_items, public.stock_count_lines from anon;
 
 -- Everyone signed in can read; writes are limited below or go through functions.
 create policy profiles_select on public.profiles
@@ -356,6 +402,10 @@ create policy app_settings_select on public.app_settings
 create policy day_closings_select on public.day_closings
   for select to authenticated using (true);
 create policy suppliers_select on public.suppliers
+  for select to authenticated using (true);
+create policy stock_counts_select on public.stock_counts
+  for select to authenticated using (true);
+create policy stock_count_items_select on public.stock_count_items
   for select to authenticated using (true);
 create policy suppliers_insert_owner on public.suppliers
   for insert to authenticated with check (public.is_owner());
@@ -877,6 +927,130 @@ begin
     from li;
 end $$;
 
+-- Inventory count. Anyone can start the count (one open at a time) and count
+-- batches; only the owner applies it. Applying adds (counted - expected) to each
+-- batch, so sales made while counting are kept. Corrections are movements with
+-- the reason 'inventory'. Returns the number of batches corrected.
+create function public.start_count(p_note text default null) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_id uuid;
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated' using errcode = '42501';
+  end if;
+  if exists (select 1 from public.stock_counts where status = 'open') then
+    raise exception 'count_already_open';
+  end if;
+  insert into public.stock_counts (note, seller_name)
+  values (nullif(btrim(p_note), ''), public.current_seller_name())
+  returning id into v_id;
+  return v_id;
+end $$;
+
+-- Counts one batch (or recounts it: the expected quantity is read again).
+create function public.set_count_line(
+  p_count_id    uuid,
+  p_batch_id    uuid,
+  p_counted_qty integer
+) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_batch record;
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated' using errcode = '42501';
+  end if;
+  if p_counted_qty is null or p_counted_qty < 0 then
+    raise exception 'invalid_quantity';
+  end if;
+  if not exists (select 1 from public.stock_counts where id = p_count_id and status = 'open') then
+    raise exception 'count_not_open';
+  end if;
+  select id, product_id, quantity into v_batch from public.batches where id = p_batch_id;
+  if not found then
+    raise exception 'batch_not_found';
+  end if;
+  insert into public.stock_count_items
+    (count_id, batch_id, product_id, expected_qty, counted_qty, counted_by_name)
+  values (p_count_id, v_batch.id, v_batch.product_id, v_batch.quantity, p_counted_qty,
+          public.current_seller_name())
+  on conflict (count_id, batch_id) do update
+  set expected_qty = excluded.expected_qty,
+      counted_qty = excluded.counted_qty,
+      counted_by_name = excluded.counted_by_name,
+      updated_at = now();
+end $$;
+
+-- Owner only. If a batch no longer holds enough to take the difference away
+-- (it was sold meanwhile), nothing is applied: raises count_conflict.
+create function public.apply_count(p_count_id uuid) returns integer
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_line      record;
+  v_batch     record;
+  v_diff      integer;
+  v_corrected integer := 0;
+  v_seller    text := public.current_seller_name();
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated' using errcode = '42501';
+  end if;
+  if not public.is_owner() then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  perform 1 from public.stock_counts where id = p_count_id and status = 'open' for update;
+  if not found then
+    raise exception 'count_not_open';
+  end if;
+
+  for v_line in
+    select * from public.stock_count_items where count_id = p_count_id order by batch_id
+  loop
+    v_diff := v_line.counted_qty - v_line.expected_qty;
+    continue when v_diff = 0;
+    select id, code, quantity into v_batch
+    from public.batches where id = v_line.batch_id for update;
+    if not found then
+      continue;
+    end if;
+    if v_batch.quantity + v_diff < 0 then
+      raise exception 'count_conflict' using detail = v_batch.code;
+    end if;
+    update public.batches set quantity = quantity + v_diff where id = v_batch.id;
+    insert into public.stock_movements (product_id, batch_id, delta, reason, note, seller_name)
+    values (v_line.product_id, v_batch.id, v_diff, 'inventory', 'inventory', v_seller);
+    v_corrected := v_corrected + 1;
+  end loop;
+
+  update public.stock_counts
+  set status = 'applied', closed_at = now(), closed_by_name = v_seller
+  where id = p_count_id;
+  return v_corrected;
+end $$;
+
+-- The person who started the count, or the owner, can abandon it.
+create function public.cancel_count(p_count_id uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_count record;
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated' using errcode = '42501';
+  end if;
+  select id, created_by into v_count
+  from public.stock_counts where id = p_count_id and status = 'open' for update;
+  if not found then
+    raise exception 'count_not_open';
+  end if;
+  if not public.is_owner() and v_count.created_by is distinct from auth.uid() then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  update public.stock_counts
+  set status = 'cancelled', closed_at = now(), closed_by_name = public.current_seller_name()
+  where id = p_count_id;
+end $$;
+
 -- Owner only: edit a product, or "delete" it (archive: it disappears from lists,
 -- search, scans and sales, but past sales and movements keep pointing to it).
 create function public.update_product(
@@ -969,6 +1143,10 @@ end $$;
 
 revoke all on function public.adjust_stock(uuid, integer, public.movement_reason, date, text, uuid, text, numeric, uuid) from public, anon;
 revoke all on function public.purchases_summary(timestamptz) from public, anon;
+revoke all on function public.start_count(text) from public, anon;
+revoke all on function public.set_count_line(uuid, uuid, integer) from public, anon;
+revoke all on function public.apply_count(uuid) from public, anon;
+revoke all on function public.cancel_count(uuid) from public, anon;
 revoke all on function public.profit_summary(timestamptz) from public, anon;
 revoke all on function public.create_product(text, text, text, numeric, numeric, integer, text, integer, date, text) from public, anon;
 revoke all on function public.create_sale(jsonb, uuid, text) from public, anon;
@@ -983,6 +1161,10 @@ revoke all on function public.sales_summary(timestamptz) from public, anon;
 revoke all on function public.sales_by_seller(timestamptz) from public, anon;
 grant execute on function public.adjust_stock(uuid, integer, public.movement_reason, date, text, uuid, text, numeric, uuid) to authenticated;
 grant execute on function public.purchases_summary(timestamptz) to authenticated;
+grant execute on function public.start_count(text) to authenticated;
+grant execute on function public.set_count_line(uuid, uuid, integer) to authenticated;
+grant execute on function public.apply_count(uuid) to authenticated;
+grant execute on function public.cancel_count(uuid) to authenticated;
 grant execute on function public.profit_summary(timestamptz) to authenticated;
 grant execute on function public.create_product(text, text, text, numeric, numeric, integer, text, integer, date, text) to authenticated;
 grant execute on function public.create_sale(jsonb, uuid, text) to authenticated;

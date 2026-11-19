@@ -127,6 +127,12 @@ export default function Settings() {
             onPress={toggleLanguage}
           />
           <Row
+            icon="clipboard-list-outline"
+            label={t("inventory")}
+            chevron
+            onPress={() => router.push("/inventory")}
+          />
+          <Row
             icon="cash-register"
             label={t("dayClosing")}
             chevron

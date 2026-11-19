@@ -30,6 +30,9 @@ export function errorKey(error) {
   if (message === "invalid_day") return "errInvalidDay";
   if (message === "invalid_amount") return "errAmount";
   if (message === "supplier_not_found") return "errSupplierNotFound";
+  if (message === "count_already_open") return "errCountOpen";
+  if (message === "count_not_open") return "errCountClosed";
+  if (message === "count_conflict") return "errCountConflict";
   if (/suppliers_name_key/.test(message)) return "errSupplierTaken";
   if (message === "username_taken") return "errNameTaken";
   if (message === "invalid_username") return "errInvalidUsername";
@@ -46,6 +49,9 @@ export function errorText(t, error) {
   const key = errorKey(error);
   if (key === "errInsufficientStock" && error?.details) {
     return t("errInsufficientStockFor", { name: error.details });
+  }
+  if (key === "errCountConflict" && error?.details) {
+    return t("errCountConflictFor", { code: error.details });
   }
   return t(key);
 }
