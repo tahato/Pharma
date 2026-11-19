@@ -1,11 +1,5 @@
 import { supabase } from "@/lib/supabase";
-
-function periodStart(days) {
-  const from = new Date();
-  from.setHours(0, 0, 0, 0);
-  from.setDate(from.getDate() - days);
-  return from.toISOString();
-}
+import { periodStart } from "@/tools/period";
 
 export const PURCHASES_LIST_LIMIT = 200;
 

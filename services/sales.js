@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { periodStart } from "@/tools/period";
 
 // items: [{ productId, qty, batchId? }]. With a batchId the units come from that
 // batch only; without one, earliest expiry first. saleId makes a retry safe:
@@ -16,13 +17,6 @@ export async function createSale(items, saleId, paymentMethod = "cash") {
   });
   if (error) throw error;
   return data;
-}
-
-function periodStart(days) {
-  const from = new Date();
-  from.setHours(0, 0, 0, 0);
-  from.setDate(from.getDate() - days);
-  return from.toISOString();
 }
 
 // Totals are computed by the database, so they are right even when there are

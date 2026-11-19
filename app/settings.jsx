@@ -141,6 +141,12 @@ export default function Settings() {
           {isOwner && (
             <>
               <Row
+                icon="chart-line"
+                label={t("reports")}
+                chevron
+                onPress={() => router.push("/reports")}
+              />
+              <Row
                 icon="truck-outline"
                 label={t("suppliers")}
                 chevron

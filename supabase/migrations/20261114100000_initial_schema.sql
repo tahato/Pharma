@@ -1051,6 +1051,89 @@ begin
   where id = p_count_id;
 end $$;
 
+-- Reports (owner only). Sales figures are net of returns. Costs come from the
+-- owner-only cost tables; lines without a known cost are reported apart.
+
+-- Best sellers since p_from, by units sold (net of returns).
+create function public.top_products(p_from timestamptz, p_limit integer default 10)
+returns table (product_id uuid, product_name text, units bigint, revenue numeric, margin numeric)
+language plpgsql stable set search_path = '' as $$
+begin
+  if not public.is_owner() then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  return query
+    with li as (
+      select si.product_id as pid, si.unit_price, c.unit_cost,
+             si.quantity - coalesce(
+               (select sum(ri.quantity) from public.sale_return_items ri
+                where ri.sale_item_id = si.id), 0) as qty
+      from public.sale_items si
+      join public.sales s on s.id = si.sale_id
+      left join public.sale_item_costs c on c.sale_item_id = si.id
+      where s.created_at >= p_from
+    )
+    select p.id, p.name, sum(li.qty)::bigint, sum(li.unit_price * li.qty),
+           coalesce(sum((li.unit_price - li.unit_cost) * li.qty)
+                    filter (where li.unit_cost is not null), 0)
+    from li
+    join public.products p on p.id = li.pid
+    where li.qty > 0
+    group by p.id, p.name
+    order by 3 desc, 4 desc
+    limit greatest(coalesce(p_limit, 10), 1);
+end $$;
+
+-- Stock lost since p_from, always four rows: expired (written off as expired),
+-- adjustment and inventory (negative corrections), damaged_return (returned boxes
+-- not put back in stock). cost_value counts only units whose cost is known.
+create function public.losses_report(p_from timestamptz)
+returns table (kind text, units bigint, cost_value numeric, lines_without_cost bigint)
+language plpgsql stable set search_path = '' as $$
+begin
+  if not public.is_owner() then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  return query
+    with l as (
+      select m.reason::text as k, -m.delta as u, c.unit_cost as uc
+      from public.stock_movements m
+      left join public.batch_costs c on c.batch_id = m.batch_id
+      where m.created_at >= p_from and m.delta < 0
+        and m.reason in ('expired', 'adjustment', 'inventory')
+      union all
+      select 'damaged_return', ri.quantity, c.unit_cost
+      from public.sale_return_items ri
+      join public.sale_returns r on r.id = ri.return_id
+      left join public.batch_costs c on c.batch_id = ri.batch_id
+      where r.created_at >= p_from and not ri.restock
+    ), kinds(k) as (
+      values ('expired'), ('adjustment'), ('inventory'), ('damaged_return')
+    )
+    select kinds.k, coalesce(sum(l.u), 0)::bigint,
+           coalesce(sum(l.u * l.uc) filter (where l.uc is not null), 0),
+           count(l.u) filter (where l.uc is null)
+    from kinds
+    left join l on l.k = kinds.k
+    group by kinds.k
+    order by array_position(
+      array['expired', 'adjustment', 'inventory', 'damaged_return']::text[], kinds.k);
+end $$;
+
+-- Returns recorded since p_from and the money refunded.
+create function public.returns_summary(p_from timestamptz)
+returns table (returns_count bigint, refunded numeric)
+language plpgsql stable set search_path = '' as $$
+begin
+  if not public.is_owner() then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+  return query
+    select count(*), coalesce(sum(r.refund_total), 0)
+    from public.sale_returns r
+    where r.created_at >= p_from;
+end $$;
+
 -- Owner only: edit a product, or "delete" it (archive: it disappears from lists,
 -- search, scans and sales, but past sales and movements keep pointing to it).
 create function public.update_product(
@@ -1143,6 +1226,9 @@ end $$;
 
 revoke all on function public.adjust_stock(uuid, integer, public.movement_reason, date, text, uuid, text, numeric, uuid) from public, anon;
 revoke all on function public.purchases_summary(timestamptz) from public, anon;
+revoke all on function public.top_products(timestamptz, integer) from public, anon;
+revoke all on function public.losses_report(timestamptz) from public, anon;
+revoke all on function public.returns_summary(timestamptz) from public, anon;
 revoke all on function public.start_count(text) from public, anon;
 revoke all on function public.set_count_line(uuid, uuid, integer) from public, anon;
 revoke all on function public.apply_count(uuid) from public, anon;
@@ -1161,6 +1247,9 @@ revoke all on function public.sales_summary(timestamptz) from public, anon;
 revoke all on function public.sales_by_seller(timestamptz) from public, anon;
 grant execute on function public.adjust_stock(uuid, integer, public.movement_reason, date, text, uuid, text, numeric, uuid) to authenticated;
 grant execute on function public.purchases_summary(timestamptz) to authenticated;
+grant execute on function public.top_products(timestamptz, integer) to authenticated;
+grant execute on function public.losses_report(timestamptz) to authenticated;
+grant execute on function public.returns_summary(timestamptz) to authenticated;
 grant execute on function public.start_count(text) to authenticated;
 grant execute on function public.set_count_line(uuid, uuid, integer) to authenticated;
 grant execute on function public.apply_count(uuid) to authenticated;
