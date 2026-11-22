@@ -225,6 +225,38 @@ create table public.stock_count_items (
   constraint stock_count_items_unique unique (count_id, batch_id)
 );
 
+-- The saved order list. A row is a product to order (manual: a name not in the
+-- app yet; product: a suggested line that was ticked as ordered, or ignored).
+--   to_order  manual item not ordered yet
+--   ordered   ordered, waiting for the delivery
+--   received  the delivery arrived (closed by adjust_stock / create_product)
+--   cancelled removed or unticked (closed)
+--   dismissed a suggested product the user chose to ignore until it gets new stock
+-- Open rows have closed_at null. Written ONLY by the reorder_* functions.
+create table public.reorder_items (
+  id              uuid primary key default gen_random_uuid(),
+  product_id      uuid references public.products (id) on delete cascade,
+  manual_name     text,
+  quantity        integer not null check (quantity > 0),
+  supplier_id     uuid references public.suppliers (id) on delete set null,
+  status          text not null
+    check (status in ('to_order', 'ordered', 'received', 'cancelled', 'dismissed')),
+  note            text,
+  created_by      uuid references auth.users (id) on delete set null default auth.uid(),
+  created_by_name text,
+  created_at      timestamptz not null default now(),
+  ordered_at      timestamptz,
+  ordered_by_name text,
+  closed_at       timestamptz,
+  closed_by_name  text,
+  constraint reorder_items_target check (product_id is not null or manual_name is not null),
+  constraint reorder_items_closed check (status not in ('received', 'cancelled') or closed_at is not null)
+);
+-- A product has at most one open line (ordered or ignored).
+create unique index reorder_items_open_product on public.reorder_items (product_id)
+  where closed_at is null and product_id is not null;
+create index reorder_items_status on public.reorder_items (status, closed_at);
+
 -- One row of settings the owner can change.
 create table public.app_settings (
   id                 boolean primary key default true check (id),
@@ -359,6 +391,17 @@ from public.stock_count_items i
 join public.products p on p.id = i.product_id
 join public.batches b on b.id = i.batch_id;
 
+-- The saved order lines with their product (or manual name) and supplier.
+create view public.reorder_lines with (security_invoker = true) as
+select
+  ri.id, ri.product_id, coalesce(p.name, ri.manual_name) as name,
+  (ri.product_id is null) as is_manual, ri.quantity, ri.supplier_id,
+  sp.name as supplier_name, ri.status, ri.note, ri.created_by_name, ri.created_at,
+  ri.ordered_at, ri.ordered_by_name, ri.closed_at, ri.closed_by_name
+from public.reorder_items ri
+left join public.products p on p.id = ri.product_id
+left join public.suppliers sp on sp.id = ri.supplier_id;
+
 -- ----------------------------------------------------------------- security
 
 alter table public.profiles        enable row level security;
@@ -376,13 +419,15 @@ alter table public.batch_costs       enable row level security;
 alter table public.sale_item_costs   enable row level security;
 alter table public.stock_counts      enable row level security;
 alter table public.stock_count_items enable row level security;
+alter table public.reorder_items     enable row level security;
 
 revoke all on public.profiles, public.products, public.batches, public.sales,
   public.sale_items, public.stock_movements, public.app_settings,
   public.product_stock, public.batch_stock, public.stock_movement_log,
   public.sale_returns, public.sale_return_items, public.day_closings,
   public.suppliers, public.batch_costs, public.sale_item_costs, public.purchase_log,
-  public.stock_counts, public.stock_count_items, public.stock_count_lines from anon;
+  public.stock_counts, public.stock_count_items, public.stock_count_lines,
+  public.reorder_items, public.reorder_lines from anon;
 
 -- Everyone signed in can read; writes are limited below or go through functions.
 create policy profiles_select on public.profiles
@@ -402,6 +447,8 @@ create policy app_settings_select on public.app_settings
 create policy day_closings_select on public.day_closings
   for select to authenticated using (true);
 create policy suppliers_select on public.suppliers
+  for select to authenticated using (true);
+create policy reorder_items_select on public.reorder_items
   for select to authenticated using (true);
 create policy stock_counts_select on public.stock_counts
   for select to authenticated using (true);
@@ -527,6 +574,15 @@ begin
 
     insert into public.stock_movements (product_id, batch_id, delta, reason, note, seller_name)
     values (p_product_id, v_batch_id, p_delta, p_reason, p_note, v_seller);
+    -- A delivery closes the product's open order line: ordered -> received; an
+    -- ignored suggestion is simply cleared.
+    if p_reason = 'purchase' then
+      update public.reorder_items
+      set status = case when status = 'ordered' then 'received' else status end,
+          closed_at = now(), closed_by_name = v_seller
+      where product_id = p_product_id and closed_at is null
+        and status in ('ordered', 'dismissed');
+    end if;
     return jsonb_build_object('batch_id', v_batch_id, 'code', v_code);
   end if;
 
@@ -599,6 +655,12 @@ begin
      coalesce(p_price_ht, 0), coalesce(p_price_ppa, 0), coalesce(p_min_stock, 5),
      nullif(p_image_path, ''))
   returning id into v_id;
+
+  -- A manual order line with this name that was ordered: the product has arrived.
+  update public.reorder_items
+  set status = 'received', closed_at = now(), closed_by_name = public.current_seller_name()
+  where product_id is null and closed_at is null and status = 'ordered'
+    and lower(btrim(manual_name)) = lower(btrim(p_name));
 
   if coalesce(p_qty, 0) > 0 then
     perform public.adjust_stock(v_id, p_qty, 'purchase', p_expiry, null, null, p_lot_number,
@@ -1134,6 +1196,214 @@ begin
     where r.created_at >= p_from;
 end $$;
 
+-- Reorder list: the products whose sellable stock is at or below their minimum.
+-- suggested_qty brings the stock back to the larger of twice the minimum and the
+-- units sold in the last 30 days (net of returns), at least 1. The supplier and
+-- cost are those of the latest delivery that had a supplier; unit_cost is null for
+-- staff (owner-only table) and when unknown. Products with an open ordered or
+-- ignored line are left out. Runs with the caller's rights.
+create function public.reorder_list()
+returns table (
+  product_id uuid, product_name text, barcode text, qty integer, min_stock integer,
+  sold_30d bigint, suggested_qty integer,
+  supplier_id uuid, supplier_name text, unit_cost numeric
+)
+language sql stable set search_path = '' as $$
+  with sold as (
+    select si.product_id as pid,
+           sum(si.quantity - coalesce(
+             (select sum(ri.quantity) from public.sale_return_items ri
+              where ri.sale_item_id = si.id), 0)) as units
+    from public.sale_items si
+    join public.sales s on s.id = si.sale_id
+    where s.created_at >= now() - interval '30 days'
+    group by si.product_id
+  ), last_batch as (
+    select distinct on (b.product_id) b.product_id as pid, b.supplier_id, c.unit_cost
+    from public.batches b
+    left join public.batch_costs c on c.batch_id = b.id
+    order by b.product_id, (b.supplier_id is null), b.received_at desc
+  )
+  select ps.id, ps.name, ps.barcode, ps.qty, ps.min_stock,
+         coalesce(sold.units, 0)::bigint,
+         greatest(greatest(2 * ps.min_stock, coalesce(sold.units, 0)) - ps.qty, 1)::integer,
+         lb.supplier_id, sp.name, lb.unit_cost
+  from public.product_stock ps
+  left join sold on sold.pid = ps.id
+  left join last_batch lb on lb.pid = ps.id
+  left join public.suppliers sp on sp.id = lb.supplier_id
+  where ps.is_low
+    and not exists (
+      select 1 from public.reorder_items ri
+      where ri.product_id = ps.id and ri.closed_at is null
+        and ri.status in ('ordered', 'dismissed'))
+  order by sp.name nulls last, ps.name
+$$;
+
+-- Order list writes (any signed-in user; the line keeps who did it).
+-- A manual item: a product to order that is not in the app yet.
+create function public.reorder_add_manual(
+  p_name        text,
+  p_quantity    integer,
+  p_supplier_id uuid default null,
+  p_note        text default null
+) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_id uuid;
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated' using errcode = '42501';
+  end if;
+  if p_name is null or btrim(p_name) = '' then
+    raise exception 'invalid_name';
+  end if;
+  if p_quantity is null or p_quantity <= 0 then
+    raise exception 'invalid_quantity';
+  end if;
+  if p_supplier_id is not null
+     and not exists (select 1 from public.suppliers where id = p_supplier_id) then
+    raise exception 'supplier_not_found';
+  end if;
+  insert into public.reorder_items
+    (manual_name, quantity, supplier_id, status, note, created_by_name)
+  values (btrim(p_name), p_quantity, p_supplier_id, 'to_order',
+          nullif(btrim(p_note), ''), public.current_seller_name())
+  returning id into v_id;
+  return v_id;
+end $$;
+
+-- Tick (p_ordered true) or untick (false) a line.
+--  * a suggested product (p_item_id null): ticking saves it as ordered with the given
+--    quantity and supplier; it then leaves the suggestions until it is delivered.
+--  * a saved line: ticking marks it ordered; unticking sends a manual item back to
+--    to_order and cancels a product line (the suggestion comes back if still low).
+create function public.reorder_set_ordered(
+  p_item_id     uuid,
+  p_product_id  uuid,
+  p_quantity    integer,
+  p_supplier_id uuid,
+  p_ordered     boolean
+) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_item   record;
+  v_id     uuid;
+  v_seller text := public.current_seller_name();
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated' using errcode = '42501';
+  end if;
+
+  if p_item_id is null then
+    if not p_ordered then
+      return null;
+    end if;
+    if p_product_id is null
+       or not exists (select 1 from public.products where id = p_product_id and archived_at is null) then
+      raise exception 'product_not_found';
+    end if;
+    if p_quantity is null or p_quantity <= 0 then
+      raise exception 'invalid_quantity';
+    end if;
+    if p_supplier_id is not null
+       and not exists (select 1 from public.suppliers where id = p_supplier_id) then
+      raise exception 'supplier_not_found';
+    end if;
+    select id into v_id from public.reorder_items
+    where product_id = p_product_id and closed_at is null and status = 'ordered';
+    if found then
+      return v_id;
+    end if;
+    update public.reorder_items set closed_at = now(), closed_by_name = v_seller
+    where product_id = p_product_id and closed_at is null and status = 'dismissed';
+    insert into public.reorder_items
+      (product_id, quantity, supplier_id, status, created_by_name, ordered_at, ordered_by_name)
+    values (p_product_id, p_quantity, p_supplier_id, 'ordered', v_seller, now(), v_seller)
+    returning id into v_id;
+    return v_id;
+  end if;
+
+  select * into v_item from public.reorder_items
+  where id = p_item_id and closed_at is null and status in ('to_order', 'ordered')
+  for update;
+  if not found then
+    raise exception 'item_not_found';
+  end if;
+  if p_ordered then
+    if v_item.status = 'to_order' then
+      update public.reorder_items
+      set status = 'ordered', ordered_at = now(), ordered_by_name = v_seller
+      where id = p_item_id;
+    end if;
+  elsif v_item.status = 'ordered' then
+    if v_item.product_id is null then
+      update public.reorder_items
+      set status = 'to_order', ordered_at = null, ordered_by_name = null
+      where id = p_item_id;
+    else
+      update public.reorder_items
+      set status = 'cancelled', closed_at = now(), closed_by_name = v_seller
+      where id = p_item_id;
+    end if;
+  end if;
+  return p_item_id;
+end $$;
+
+-- Change the quantity of an open line.
+create function public.reorder_update_quantity(p_item_id uuid, p_quantity integer)
+returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated' using errcode = '42501';
+  end if;
+  if p_quantity is null or p_quantity <= 0 then
+    raise exception 'invalid_quantity';
+  end if;
+  update public.reorder_items set quantity = p_quantity
+  where id = p_item_id and closed_at is null and status in ('to_order', 'ordered');
+  if not found then
+    raise exception 'item_not_found';
+  end if;
+end $$;
+
+-- Delete a line. A saved line (manual or ordered) is cancelled and kept in the
+-- history. A suggested product (p_item_id null, p_product_id given) is ignored
+-- until it receives new stock.
+create function public.reorder_remove(
+  p_item_id    uuid default null,
+  p_product_id uuid default null
+) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_seller text := public.current_seller_name();
+begin
+  if auth.uid() is null then
+    raise exception 'not_authenticated' using errcode = '42501';
+  end if;
+  if p_item_id is not null then
+    update public.reorder_items
+    set status = case when status = 'dismissed' then 'dismissed' else 'cancelled' end,
+        closed_at = now(), closed_by_name = v_seller
+    where id = p_item_id and closed_at is null and status in ('to_order', 'ordered', 'dismissed');
+    if not found then
+      raise exception 'item_not_found';
+    end if;
+    return;
+  end if;
+  if p_product_id is null
+     or not exists (select 1 from public.products where id = p_product_id and archived_at is null) then
+    raise exception 'product_not_found';
+  end if;
+  update public.reorder_items
+  set status = case when status = 'dismissed' then 'dismissed' else 'cancelled' end,
+      closed_at = now(), closed_by_name = v_seller
+  where product_id = p_product_id and closed_at is null;
+  insert into public.reorder_items (product_id, quantity, status, created_by_name)
+  values (p_product_id, 1, 'dismissed', v_seller);
+end $$;
+
 -- Owner only: edit a product, or "delete" it (archive: it disappears from lists,
 -- search, scans and sales, but past sales and movements keep pointing to it).
 create function public.update_product(
@@ -1226,6 +1496,11 @@ end $$;
 
 revoke all on function public.adjust_stock(uuid, integer, public.movement_reason, date, text, uuid, text, numeric, uuid) from public, anon;
 revoke all on function public.purchases_summary(timestamptz) from public, anon;
+revoke all on function public.reorder_list() from public, anon;
+revoke all on function public.reorder_add_manual(text, integer, uuid, text) from public, anon;
+revoke all on function public.reorder_set_ordered(uuid, uuid, integer, uuid, boolean) from public, anon;
+revoke all on function public.reorder_update_quantity(uuid, integer) from public, anon;
+revoke all on function public.reorder_remove(uuid, uuid) from public, anon;
 revoke all on function public.top_products(timestamptz, integer) from public, anon;
 revoke all on function public.losses_report(timestamptz) from public, anon;
 revoke all on function public.returns_summary(timestamptz) from public, anon;
@@ -1247,6 +1522,11 @@ revoke all on function public.sales_summary(timestamptz) from public, anon;
 revoke all on function public.sales_by_seller(timestamptz) from public, anon;
 grant execute on function public.adjust_stock(uuid, integer, public.movement_reason, date, text, uuid, text, numeric, uuid) to authenticated;
 grant execute on function public.purchases_summary(timestamptz) to authenticated;
+grant execute on function public.reorder_list() to authenticated;
+grant execute on function public.reorder_add_manual(text, integer, uuid, text) to authenticated;
+grant execute on function public.reorder_set_ordered(uuid, uuid, integer, uuid, boolean) to authenticated;
+grant execute on function public.reorder_update_quantity(uuid, integer) to authenticated;
+grant execute on function public.reorder_remove(uuid, uuid) to authenticated;
 grant execute on function public.top_products(timestamptz, integer) to authenticated;
 grant execute on function public.losses_report(timestamptz) to authenticated;
 grant execute on function public.returns_summary(timestamptz) to authenticated;

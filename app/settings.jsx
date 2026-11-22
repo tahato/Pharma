@@ -127,6 +127,12 @@ export default function Settings() {
             onPress={toggleLanguage}
           />
           <Row
+            icon="cart-arrow-down"
+            label={t("reorder")}
+            chevron
+            onPress={() => router.push("/reorder")}
+          />
+          <Row
             icon="clipboard-list-outline"
             label={t("inventory")}
             chevron

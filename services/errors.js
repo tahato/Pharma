@@ -30,6 +30,8 @@ export function errorKey(error) {
   if (message === "invalid_day") return "errInvalidDay";
   if (message === "invalid_amount") return "errAmount";
   if (message === "supplier_not_found") return "errSupplierNotFound";
+  if (message === "invalid_name") return "errRequired";
+  if (message === "item_not_found") return "errItemNotFound";
   if (message === "count_already_open") return "errCountOpen";
   if (message === "count_not_open") return "errCountClosed";
   if (message === "count_conflict") return "errCountConflict";

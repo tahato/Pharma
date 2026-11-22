@@ -18,6 +18,8 @@ describe("errorKey", () => {
     [{ message: "invalid_day" }, "errInvalidDay"],
     [{ message: "invalid_amount" }, "errAmount"],
     [{ message: "supplier_not_found" }, "errSupplierNotFound"],
+    [{ message: "invalid_name" }, "errRequired"],
+    [{ message: "item_not_found" }, "errItemNotFound"],
     [{ message: "count_already_open" }, "errCountOpen"],
     [{ message: "count_not_open" }, "errCountClosed"],
     [{ message: "count_conflict" }, "errCountConflict"],

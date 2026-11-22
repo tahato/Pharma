@@ -54,6 +54,7 @@ function RootNavigator() {
         <Stack.Screen name="purchases" />
         <Stack.Screen name="inventory" />
         <Stack.Screen name="reports" />
+        <Stack.Screen name="reorder" />
         <Stack.Screen name="team" />
       </Stack.Protected>
       <Stack.Protected guard={!session}>

@@ -84,7 +84,8 @@ begin
     get stacked diagnostics msg = message_text;
     assert msg = 'insufficient_stock', format('got: %s', msg);
   end;
-  select count(*) into n from public.sales;
+  -- only this test's own sale exists (real sales of the live database are not counted)
+  select count(*) into n from public.sales where created_by = a;
   assert n = 1, 'failed sales must leave no trace';
   select qty into v from public.product_stock where id = p1;
   assert v = 3, 'failed sale must not change stock';
