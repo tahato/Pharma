@@ -30,10 +30,13 @@ create schema if not exists extensions;
 create extension if not exists pg_trgm with schema extensions;
 grant usage on schema extensions to anon, authenticated, pharma_api;
 
-alter database pharma set search_path = "$user", public, extensions;
--- Server messages in English like on Supabase (this PC may run Windows in
--- French): the SQL tests and error handling match on the English wording.
-alter database pharma set lc_messages = 'C';
+do $$
+begin
+  execute format('alter database %I set search_path = "$user", public, extensions', current_database());
+  -- Server messages in English like on Supabase (this PC may run Windows in
+  -- French): the SQL tests and error handling match on the English wording.
+  execute format('alter database %I set lc_messages = %L', current_database(), 'C');
+end $$;
 
 -- ------------------------------------------------------------ public schema
 grant usage on schema public to anon, authenticated, pharma_api;

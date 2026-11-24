@@ -3,13 +3,23 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Local backend for Pharma: setup scripts now, API later",
+  "description": "Local backend for Pharma: Node API (auth, team, photos, proxy to PostgREST) and database scripts",
   "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "test": "node --test --test-concurrency=1 tests/*.test.js",
     "db:setup": "node scripts/db-setup.mjs",
     "db:reset": "node scripts/db-setup.mjs --reset",
-    "db:test": "node scripts/run-sql-tests.mjs"
+    "db:test": "node scripts/run-sql-tests.mjs",
+    "postgrest:conf": "node scripts/write-postgrest-conf.mjs",
+    "e2e": "node scripts/check-e2e.mjs",
+    "postgrest:check": "node scripts/check-postgrest.mjs"
   },
   "dependencies": {
+    "@fastify/http-proxy": "^11.6.10",
+    "argon2": "^0.45.2",
+    "fastify": "^5.12.8",
+    "jose": "^6.2.18",
     "pg": "^8.13.0"
   }
 }

@@ -35,4 +35,4 @@ for (const file of files) {
 }
 await db.end();
 console.log(`\n${files.length - failed}/${files.length} files passed, ${total} checks.`);
-process.exit(failed ? 1 : 0);
+process.exitCode = failed ? 1 : 0;
