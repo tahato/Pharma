@@ -1,4 +1,4 @@
-import { supabase } from "@/lib/supabase";
+import { backend } from "@/lib/backend";
 import { periodStart } from "@/tools/period";
 
 // items: [{ productId, qty, batchId? }]. With a batchId the units come from that
@@ -6,7 +6,7 @@ import { periodStart } from "@/tools/period";
 // the same id never creates a second sale.
 // paymentMethod: "cash" | "card".
 export async function createSale(items, saleId, paymentMethod = "cash") {
-  const { data, error } = await supabase.rpc("create_sale", {
+  const { data, error } = await backend.rpc("create_sale", {
     p_items: items.map((i) => ({
       product_id: i.productId,
       quantity: i.qty,
@@ -22,7 +22,7 @@ export async function createSale(items, saleId, paymentMethod = "cash") {
 // Totals are computed by the database, so they are right even when there are
 // more sales than the list below loads.
 export async function fetchSalesSummary(days) {
-  const { data, error } = await supabase
+  const { data, error } = await backend
     .rpc("sales_summary", { p_from: periodStart(days) })
     .single();
   if (error) throw error;
@@ -31,7 +31,7 @@ export async function fetchSalesSummary(days) {
 
 // Owner only: sales count and total per seller for the period.
 export async function fetchSalesBySeller(days) {
-  const { data, error } = await supabase.rpc("sales_by_seller", { p_from: periodStart(days) });
+  const { data, error } = await backend.rpc("sales_by_seller", { p_from: periodStart(days) });
   if (error) throw error;
   return data.map((r) => ({
     name: r.seller_name ?? "",
@@ -49,7 +49,7 @@ async function fetchSellerSummary(days, seller) {
 // Owner only: revenue, cost and margin of the period, net of returns. Only sale
 // lines with a known cost are counted; linesWithoutCost reports the others.
 export async function fetchProfit(days) {
-  const { data, error } = await supabase
+  const { data, error } = await backend
     .rpc("profit_summary", { p_from: periodStart(days) })
     .single();
   if (error) throw error;
@@ -67,7 +67,7 @@ export const SALES_LIST_LIMIT = 200;
 // The list shows the latest SALES_LIST_LIMIT sales of the period; seller (owner
 // only) limits it to one employee.
 export async function fetchSales(days, seller = null) {
-  let req = supabase
+  let req = backend
     .from("sales")
     .select("id, number, total, returned_total, created_at, seller_name, sale_items(quantity)")
     .gte("created_at", periodStart(days))
@@ -89,7 +89,7 @@ export async function fetchSales(days, seller = null) {
 }
 
 export async function fetchSale(id) {
-  const { data, error } = await supabase
+  const { data, error } = await backend
     .from("sales")
     .select(
       "id, number, total, returned_total, payment_method, created_at, seller_name, " +
@@ -113,7 +113,7 @@ export function returnStatus(sale) {
 // items: [{ saleItemId, quantity, restock }]. returnId makes a retry safe: the
 // same id never records a second return. Cancelling a sale = returning every line.
 export async function returnSale({ saleId, items, reason, note, returnId }) {
-  const { data, error } = await supabase.rpc("return_sale", {
+  const { data, error } = await backend.rpc("return_sale", {
     p_sale_id: saleId,
     p_items: items.map((i) => ({
       sale_item_id: i.saleItemId,

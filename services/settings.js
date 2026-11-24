@@ -1,7 +1,7 @@
-import { supabase } from "@/lib/supabase";
+import { backend } from "@/lib/backend";
 
 export async function fetchSettings() {
-  const { data, error } = await supabase
+  const { data, error } = await backend
     .from("app_settings")
     .select("expiry_alert_days")
     .single();
@@ -11,7 +11,7 @@ export async function fetchSettings() {
 
 // Owner only (staff updates match no row).
 export async function updateExpiryDays(days) {
-  const { data, error } = await supabase
+  const { data, error } = await backend
     .from("app_settings")
     .update({ expiry_alert_days: days })
     .eq("id", true)

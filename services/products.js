@@ -1,4 +1,5 @@
-import { supabase } from "@/lib/supabase";
+import { deleteProductImage, productImageUrl, uploadProductImage } from "@/lib/api";
+import { backend } from "@/lib/backend";
 import { isLotCode, normalizeCode } from "@/tools/batch";
 import { EXPIRY_ALERT_DAYS, localDateString, parseDecimal } from "@/tools/stock";
 
@@ -21,7 +22,7 @@ export async function fetchProductPage({
   pageSize = PAGE_SIZE,
   expiryDays = EXPIRY_ALERT_DAYS,
 }) {
-  let req = supabase
+  let req = backend
     .from("product_stock")
     .select("*")
     .order("name")
@@ -44,8 +45,8 @@ export function searchProducts(query, limit = 5) {
 
 export async function fetchProduct(id) {
   const [product, batches] = await Promise.all([
-    supabase.from("product_stock").select("*").eq("id", id).single(),
-    supabase
+    backend.from("product_stock").select("*").eq("id", id).single(),
+    backend
       .from("batches")
       .select(
         "id, code, lot_number, quantity, initial_quantity, expiry_date, suppliers(name), batch_costs(unit_cost)",
@@ -60,7 +61,7 @@ export async function fetchProduct(id) {
 }
 
 async function fetchProductByBarcode(code) {
-  const { data, error } = await supabase
+  const { data, error } = await backend
     .from("product_stock")
     .select("*")
     .eq("barcode", code)
@@ -71,7 +72,7 @@ async function fetchProductByBarcode(code) {
 
 // One batch with its product (view batch_stock), by its printed or typed code.
 async function fetchBatchByCode(code) {
-  const { data, error } = await supabase
+  const { data, error } = await backend
     .from("batch_stock")
     .select("*")
     .eq("code", normalizeCode(code))
@@ -81,14 +82,14 @@ async function fetchBatchByCode(code) {
 }
 
 export async function fetchBatchById(id) {
-  const { data, error } = await supabase.from("batch_stock").select("*").eq("id", id).single();
+  const { data, error } = await backend.from("batch_stock").select("*").eq("id", id).single();
   if (error) throw error;
   return data;
 }
 
 // The batch created last for a product (used to print its label after adding stock).
 export async function fetchLatestBatch(productId) {
-  const { data, error } = await supabase
+  const { data, error } = await backend
     .from("batch_stock")
     .select("*")
     .eq("product_id", productId)
@@ -100,7 +101,7 @@ export async function fetchLatestBatch(productId) {
 }
 
 async function fetchProductRow(id) {
-  const { data, error } = await supabase.from("product_stock").select("*").eq("id", id).single();
+  const { data, error } = await backend.from("product_stock").select("*").eq("id", id).single();
   if (error) throw error;
   return data;
 }
@@ -120,7 +121,7 @@ export async function resolveScan(code) {
 
 // Latest stock movements of a product with who made them.
 export async function fetchMovements(productId, limit = 20) {
-  const { data, error } = await supabase
+  const { data, error } = await backend
     .from("stock_movement_log")
     .select("id, created_at, delta, reason, seller_name, batch_code")
     .eq("product_id", productId)
@@ -130,27 +131,13 @@ export async function fetchMovements(productId, limit = 20) {
   return data;
 }
 
-export function productImageUrl(path) {
-  if (!path) return null;
-  return supabase.storage.from("product-images").getPublicUrl(path).data.publicUrl;
-}
-
-async function uploadProductImage(uri) {
-  const ext = (uri.split("?")[0].split(".").pop() ?? "").toLowerCase();
-  const type = ext === "png" ? "png" : ext === "webp" ? "webp" : "jpeg";
-  const path = `${Date.now()}-${Math.random().toString(36).slice(2)}.${type === "jpeg" ? "jpg" : type}`;
-  const body = await (await fetch(uri)).arrayBuffer();
-  const { error } = await supabase.storage
-    .from("product-images")
-    .upload(path, body, { contentType: `image/${type}` });
-  if (error) throw error;
-  return path;
-}
+// Photos live on the pharmacy server (lib/api.js): the database only keeps the file name.
+export { productImageUrl };
 
 // Creates the product and its first batch in one database transaction.
 export async function createProduct(values, imageUri) {
   const imagePath = imageUri ? await uploadProductImage(imageUri) : null;
-  const { data, error } = await supabase.rpc("create_product", {
+  const { data, error } = await backend.rpc("create_product", {
     p_name: values.name,
     p_barcode: values.barCode || null,
     p_classe: values.classe || null,
@@ -169,7 +156,7 @@ export async function createProduct(values, imageUri) {
 // Owner only. imageUri: a newly picked photo (or undefined to keep the current one).
 export async function updateProduct(id, values, { imageUri, currentImagePath }) {
   const imagePath = imageUri ? await uploadProductImage(imageUri) : currentImagePath;
-  const { error } = await supabase.rpc("update_product", {
+  const { error } = await backend.rpc("update_product", {
     p_id: id,
     p_name: values.name,
     p_barcode: values.barCode || null,
@@ -182,13 +169,13 @@ export async function updateProduct(id, values, { imageUri, currentImagePath }) 
   if (error) throw error;
   // Best effort: the old photo is no longer referenced.
   if (imageUri && currentImagePath) {
-    await supabase.storage.from("product-images").remove([currentImagePath]);
+    await deleteProductImage(currentImagePath).catch(() => {});
   }
 }
 
 // Owner only. The product is hidden everywhere; past sales keep their history.
 export async function archiveProduct(id) {
-  const { error } = await supabase.rpc("archive_product", { p_id: id });
+  const { error } = await backend.rpc("archive_product", { p_id: id });
   if (error) throw error;
 }
 
@@ -206,7 +193,7 @@ export async function adjustStock({
   unitCost,
   supplierId,
 }) {
-  const { data, error } = await supabase.rpc("adjust_stock", {
+  const { data, error } = await backend.rpc("adjust_stock", {
     p_product_id: productId,
     p_delta: delta,
     p_reason: reason,

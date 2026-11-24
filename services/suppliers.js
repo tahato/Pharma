@@ -1,7 +1,7 @@
-import { supabase } from "@/lib/supabase";
+import { backend } from "@/lib/backend";
 
 export async function fetchSuppliers() {
-  const { data, error } = await supabase
+  const { data, error } = await backend
     .from("suppliers")
     .select("id, name, phone")
     .order("name");
@@ -13,13 +13,13 @@ export async function fetchSuppliers() {
 export async function saveSupplier({ id, name, phone }) {
   const values = { name: name.trim(), phone: phone?.trim() || null };
   const { error } = id
-    ? await supabase.from("suppliers").update(values).eq("id", id)
-    : await supabase.from("suppliers").insert(values);
+    ? await backend.from("suppliers").update(values).eq("id", id)
+    : await backend.from("suppliers").insert(values);
   if (error) throw error;
 }
 
 // Owner only. Past deliveries keep their cost; they just lose the supplier name.
 export async function deleteSupplier(id) {
-  const { error } = await supabase.from("suppliers").delete().eq("id", id);
+  const { error } = await backend.from("suppliers").delete().eq("id", id);
   if (error) throw error;
 }

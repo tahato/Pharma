@@ -18,7 +18,7 @@ import { errorKey } from "@/services/errors";
 export default function Form({ mode = "login" }) {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const { signIn, signUp } = useAuth();
+  const { signIn, signUp, serverUrl } = useAuth();
   const isRegister = mode === "register";
 
   const [username, setUsername] = useState("");
@@ -53,9 +53,6 @@ export default function Form({ mode = "login" }) {
     setLoading(false);
     if (result.error) {
       setError(t(errorKey(result.error)));
-    } else if (isRegister && !result.data?.session) {
-      // The project asks for e-mail confirmation: no session until it is done.
-      setNotice(t("checkEmail"));
     }
     // With a session, the route guard moves the app to the tabs by itself.
   };
@@ -157,6 +154,9 @@ export default function Form({ mode = "login" }) {
         >
           {t(isRegister ? "haveAccount" : "noAccount")}
         </Text>
+        <Text style={styles.server} onPress={() => router.push("/server")}>
+          {t("serverLabel")}: {serverUrl} · {t("serverChange")}
+        </Text>
         <Text style={styles.footer}>{t("footer")}</Text>
       </KeyboardScrollView>
     </View>
@@ -224,6 +224,13 @@ const styles = StyleSheet.create({
     color: colors.primaryDark,
     fontSize: font.body,
     fontWeight: "500",
+    padding: spacing.sm,
+  },
+  server: {
+    marginTop: spacing.lg,
+    textAlign: "center",
+    color: colors.textSecondary,
+    fontSize: font.small,
     padding: spacing.sm,
   },
   footer: {

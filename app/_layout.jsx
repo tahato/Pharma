@@ -28,9 +28,10 @@ const theme = {
   },
 };
 
-// Route guard: signed-out users only see (auth); signed-in users only see the app.
+// Route guard: without a server address only the server screen is available;
+// signed-out users only see (auth); signed-in users only see the app.
 function RootNavigator() {
-  const { session, loading } = useAuth();
+  const { session, serverUrl, loading } = useAuth();
 
   if (loading) {
     return (
@@ -42,7 +43,7 @@ function RootNavigator() {
 
   return (
     <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Protected guard={!!session}>
+      <Stack.Protected guard={!!serverUrl && !!session}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="addProducts" />
         <Stack.Screen name="medicins" />
@@ -57,9 +58,11 @@ function RootNavigator() {
         <Stack.Screen name="reorder" />
         <Stack.Screen name="team" />
       </Stack.Protected>
-      <Stack.Protected guard={!session}>
+      <Stack.Protected guard={!!serverUrl && !session}>
         <Stack.Screen name="(auth)" />
       </Stack.Protected>
+      {/* Last on purpose: it is only the landing screen while no address is set. */}
+      <Stack.Screen name="server" />
     </Stack>
   );
 }

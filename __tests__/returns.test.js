@@ -1,4 +1,4 @@
-jest.mock("@/lib/supabase", () => ({ supabase: {} }));
+jest.mock("@/lib/backend", () => ({ backend: {} }));
 
 const { returnStatus } = require("@/services/sales");
 

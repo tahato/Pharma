@@ -1,10 +1,10 @@
-import { supabase } from "@/lib/supabase";
+import { backend } from "@/lib/backend";
 
 // The products to order (stock at or below the minimum), grouped by the caller:
 // suggested_qty brings the stock back to the larger of 2 x minimum and the units
 // sold in the last 30 days. unit_cost is null for staff and when unknown.
 export async function fetchReorderList() {
-  const { data, error } = await supabase.rpc("reorder_list");
+  const { data, error } = await backend.rpc("reorder_list");
   if (error) throw error;
   return data.map((r) => ({
     ...r,
@@ -19,7 +19,7 @@ export async function fetchReorderList() {
 // The saved order lines that are still open: manual items not ordered yet
 // (status "to_order") and lines ticked as ordered (status "ordered"), oldest first.
 export async function fetchReorderItems() {
-  const { data, error } = await supabase
+  const { data, error } = await backend
     .from("reorder_lines")
     .select(
       "id, product_id, name, is_manual, quantity, supplier_id, supplier_name, status, note, created_by_name, ordered_at, ordered_by_name",
@@ -33,7 +33,7 @@ export async function fetchReorderItems() {
 
 // Lines that arrived ("received") or were removed ("cancelled"), newest first.
 export async function fetchReorderHistory(limit = 30) {
-  const { data, error } = await supabase
+  const { data, error } = await backend
     .from("reorder_lines")
     .select(
       "id, name, is_manual, quantity, supplier_name, status, ordered_at, ordered_by_name, closed_at, closed_by_name",
@@ -47,7 +47,7 @@ export async function fetchReorderHistory(limit = 30) {
 
 // A product that is not in the app yet (or that you want to order anyway).
 export async function addManualItem({ name, quantity, supplierId, note }) {
-  const { data, error } = await supabase.rpc("reorder_add_manual", {
+  const { data, error } = await backend.rpc("reorder_add_manual", {
     p_name: name,
     p_quantity: quantity,
     p_supplier_id: supplierId ?? null,
@@ -60,7 +60,7 @@ export async function addManualItem({ name, quantity, supplierId, note }) {
 // Tick (ordered = true) or untick a line. A suggested product has no itemId: pass
 // its productId, quantity and supplierId to save it as ordered.
 export async function setOrdered({ itemId, productId, quantity, supplierId, ordered }) {
-  const { data, error } = await supabase.rpc("reorder_set_ordered", {
+  const { data, error } = await backend.rpc("reorder_set_ordered", {
     p_item_id: itemId ?? null,
     p_product_id: productId ?? null,
     p_quantity: quantity ?? null,
@@ -72,7 +72,7 @@ export async function setOrdered({ itemId, productId, quantity, supplierId, orde
 }
 
 export async function updateItemQuantity({ itemId, quantity }) {
-  const { error } = await supabase.rpc("reorder_update_quantity", {
+  const { error } = await backend.rpc("reorder_update_quantity", {
     p_item_id: itemId,
     p_quantity: quantity,
   });
@@ -82,7 +82,7 @@ export async function updateItemQuantity({ itemId, quantity }) {
 // Delete a line. A saved line is cancelled (kept in the history); a suggested
 // product (productId only) is ignored until it receives new stock.
 export async function removeItem({ itemId, productId }) {
-  const { error } = await supabase.rpc("reorder_remove", {
+  const { error } = await backend.rpc("reorder_remove", {
     p_item_id: itemId ?? null,
     p_product_id: productId ?? null,
   });

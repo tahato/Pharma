@@ -4,7 +4,7 @@ import en from "../tools/en.json";
 import fr from "../tools/fr.json";
 
 const root = path.join(__dirname, "..");
-const SKIP = new Set(["node_modules", ".git", ".expo", "supabase", "patches", "__tests__", "android", "ios"]);
+const SKIP = new Set(["node_modules", ".git", ".expo", "database", "legacy", "server", "patches", "__tests__", "android", "ios"]);
 
 function sourceFiles(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

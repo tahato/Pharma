@@ -1,5 +1,13 @@
 # Pharma: project context
 
+> **This copy (`Pharma_Local`) runs on a LOCAL backend, not Supabase** (work in progress, see `docs/LOCAL_BACKEND.md`). Where the sections below say "Supabase", read: phones -> Node API (`server/`, port 3000) -> PostgREST (`C:\PharmaServer\postgrest`, 127.0.0.1:3001) -> PostgreSQL 18, all on the pharmacy PC.
+> - `database/` (was `supabase/`): `setup/` (compat layer run BEFORE the schema, local auth run AFTER), `migrations/` (the schema, unchanged), `tests/` (14 SQL files, 302 checks): `cd server && npm run db:setup | db:reset | db:test`.
+> - `server/`: Fastify API (`/auth/*`, `/admin/users/*` owner-only team, `/files/product-images`, `/rest/v1/*` proxy to PostgREST). `npm start`, `npm test` (40 tests on the throw-away `pharma_test` database), `npm run postgrest:conf | postgrest:check | e2e`. Secrets in `server/.env` (git-ignored).
+> - App: `lib/backend.js` (`backend.from/.rpc`, PostgREST client library only), `lib/api.js` (session refresh, `authFetch`, photos, team calls), `lib/session.js`, `lib/serverUrl.js` (server address saved on the phone, screen `app/server.jsx`, also in Réglages), `lib/auth.jsx` (sign-in through `/auth/*`). `lib/supabase.js` and the Supabase packages are gone. Android allows plain HTTP (`expo-build-properties`, native rebuild needed).
+> - App-against-server test (opt-in, test database only): `powershell -File server/scripts/with-test-servers.ps1 "npx jest integration"`.
+> - Deactivated accounts are refused on every request (PostgREST `db-pre-request`), and the app signs out by itself.
+> - Not done yet: Windows services (NSSM), firewall, backups + restore test, device test against the local server, cutover (register the owner on the real `pharma` database, rewrite the remaining Supabase wording here).
+
 Mobile pharmacy management app (stock + point of sale). Expo / React Native, French-first UI (English available). The UI (blue-teal design, see `DESIGN.md`) now runs on the **real Supabase backend**: sign-in, stock, sales, history and dashboard all read and write the database. Not yet tested on a device with a real account (see Current state).
 
 ## Stack

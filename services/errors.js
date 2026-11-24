@@ -1,19 +1,17 @@
-// Maps Supabase / Postgres errors to translation keys.
-// Database functions raise short codes as the error message (see CLAUDE.md).
+// Maps server / Postgres errors to translation keys.
+// Database functions and the pharmacy server answer with short codes as the
+// error message (see CLAUDE.md and server/src/accounts.js).
 export function errorKey(error) {
   const message = error?.message ?? "";
   if (
-    error?.name === "AuthRetryableFetchError" ||
-    /network request failed|failed to fetch|fetch failed|timed out|failed to send a request/i.test(message)
+    message === "server_not_set" ||
+    /network request failed|failed to fetch|fetch failed|timed out/i.test(message)
   ) {
     return "errNetwork";
   }
-  if (/invalid login credentials/i.test(message)) return "errInvalidLogin";
-  if (/user already registered|already been registered/i.test(message)) return "errNameTaken";
-  if (/password should be at least|weak.password/i.test(message)) return "errWeakPassword";
-  if (/signups not allowed/i.test(message)) return "errSignupsClosed";
-  if (/rate limit|too many requests/i.test(message)) return "errTooMany";
-  if (/unable to validate email|invalid format/i.test(message)) return "errInvalidUsername";
+  if (message === "invalid_credentials") return "errInvalidLogin";
+  if (message === "account_disabled") return "errAccountDisabled";
+  if (message === "too_many_attempts") return "errTooMany";
   if (message === "insufficient_stock") return "errInsufficientStock";
   if (message === "expiry_required") return "errExpiryRequired";
   if (message === "batch_not_found") return "errBatchNotFound";

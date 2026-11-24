@@ -83,7 +83,7 @@ function ExpiryDaysSheet({ visible, current, onClose }) {
 
 export default function Settings() {
   const { t, i18n } = useTranslation();
-  const { profile, isOwner, signOut } = useAuth();
+  const { profile, isOwner, signOut, serverUrl } = useAuth();
   const { expiryDays } = useSettings();
   const insets = useSafeAreaInsets();
   const [signingOut, setSigningOut] = useState(false);
@@ -125,6 +125,13 @@ export default function Settings() {
             label={t("language")}
             value={t("languageName")}
             onPress={toggleLanguage}
+          />
+          <Row
+            icon="server-network"
+            label={t("serverLabel")}
+            value={serverUrl?.replace(/^https?:\/\//, "")}
+            chevron
+            onPress={() => router.push("/server")}
           />
           <Row
             icon="cart-arrow-down"

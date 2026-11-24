@@ -1,7 +1,8 @@
-import { supabase } from "@/lib/supabase";
+import { api } from "@/lib/api";
+import { backend } from "@/lib/backend";
 
 export async function fetchTeam() {
-  const { data, error } = await supabase
+  const { data, error } = await backend
     .from("profiles")
     .select("id, username, full_name, role, active")
     .order("role")
@@ -10,33 +11,19 @@ export async function fetchTeam() {
   return data;
 }
 
-// Accounts are managed by the manage-staff edge function (owner only).
-async function callManageStaff(body) {
-  const { data, error } = await supabase.functions.invoke("manage-staff", { body });
-  if (error) {
-    // The function answers { error: "<code>" } with an HTTP error status.
-    let code = error.message;
-    try {
-      code = (await error.context.json()).error ?? code;
-    } catch {
-      // network failure or non-JSON answer: keep the original message
-    }
-    throw new Error(code);
-  }
-  return data;
-}
-
+// Accounts are managed by the pharmacy server (owner only). Failures throw an
+// Error whose message is the server's code (username_taken, weak_password, ...).
 export const createStaff = ({ username, password }) =>
-  callManageStaff({ action: "create", username, password });
+  api("/admin/users", { body: { username, password } });
 
 export const setPassword = (userId, password) =>
-  callManageStaff({ action: "set_password", user_id: userId, password });
+  api(`/admin/users/${userId}/password`, { body: { password } });
 
 export const setActive = (userId, active) =>
-  callManageStaff({ action: "set_active", user_id: userId, active });
+  api(`/admin/users/${userId}/active`, { body: { active } });
 
 export async function setRole(userId, role) {
-  const { error } = await supabase.rpc("set_user_role", {
+  const { error } = await backend.rpc("set_user_role", {
     p_user_id: userId,
     p_role: role,
   });

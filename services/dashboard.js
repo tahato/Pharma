@@ -1,4 +1,4 @@
-import { supabase } from "@/lib/supabase";
+import { backend } from "@/lib/backend";
 import { fetchSalesSummary } from "@/services/sales";
 import { EXPIRY_ALERT_DAYS, localDateString } from "@/tools/stock";
 
@@ -9,12 +9,12 @@ export async function fetchDashboard(expiryDays = EXPIRY_ALERT_DAYS) {
 
   const [sales, low, expiring, watch] = await Promise.all([
     fetchSalesSummary(0),
-    supabase.from("product_stock").select("id", { count: "exact", head: true }).eq("is_low", true),
-    supabase
+    backend.from("product_stock").select("id", { count: "exact", head: true }).eq("is_low", true),
+    backend
       .from("product_stock")
       .select("id", { count: "exact", head: true })
       .lte("earliest_expiry", soonDate),
-    supabase
+    backend
       .from("product_stock")
       .select("*")
       .or(`is_low.eq.true,earliest_expiry.lte.${soonDate}`)

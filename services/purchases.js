@@ -1,4 +1,4 @@
-import { supabase } from "@/lib/supabase";
+import { backend } from "@/lib/backend";
 import { periodStart } from "@/tools/period";
 
 export const PURCHASES_LIST_LIMIT = 200;
@@ -7,8 +7,8 @@ export const PURCHASES_LIST_LIMIT = 200;
 // what they cost. Deliveries without a known cost count as 0 in the total.
 export async function fetchPurchases(days) {
   const [summary, list] = await Promise.all([
-    supabase.rpc("purchases_summary", { p_from: periodStart(days) }).single(),
-    supabase
+    backend.rpc("purchases_summary", { p_from: periodStart(days) }).single(),
+    backend
       .from("purchase_log")
       .select("id, received_at, code, quantity, product_name, supplier_name, unit_cost")
       .gte("received_at", periodStart(days))

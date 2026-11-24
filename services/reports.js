@@ -1,4 +1,4 @@
-import { supabase } from "@/lib/supabase";
+import { backend } from "@/lib/backend";
 import { fetchProfit, fetchSalesSummary } from "@/services/sales";
 import { periodStart } from "@/tools/period";
 
@@ -6,7 +6,7 @@ export const TOP_PRODUCTS_LIMIT = 10;
 const PAGE = 1000;
 
 const one = async (name, from) => {
-  const { data, error } = await supabase.rpc(name, { p_from: from }).single();
+  const { data, error } = await backend.rpc(name, { p_from: from }).single();
   if (error) throw error;
   return data;
 };
@@ -20,8 +20,8 @@ export async function fetchReport(days) {
     fetchProfit(days),
     one("returns_summary", from),
     one("purchases_summary", from),
-    supabase.rpc("top_products", { p_from: from, p_limit: TOP_PRODUCTS_LIMIT }),
-    supabase.rpc("losses_report", { p_from: from }),
+    backend.rpc("top_products", { p_from: from, p_limit: TOP_PRODUCTS_LIMIT }),
+    backend.rpc("losses_report", { p_from: from }),
   ]);
   if (top.error) throw top.error;
   if (losses.error) throw losses.error;
@@ -53,7 +53,7 @@ export async function fetchSalesForExport(days) {
   const from = periodStart(days);
   const rows = [];
   for (let page = 0; ; page += 1) {
-    const { data, error } = await supabase
+    const { data, error } = await backend
       .from("sales")
       .select("number, created_at, seller_name, payment_method, total, returned_total")
       .gte("created_at", from)

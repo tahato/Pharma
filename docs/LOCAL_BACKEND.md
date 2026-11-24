@@ -1,6 +1,6 @@
 # Local backend plan (PostgreSQL on a Windows PC)
 
-Status (2026-11-24): **database (phase 2) and Node API (phase 3) built and tested**; app, Windows services, backups and device test still to do. Written 2026-11-22. Replaces Supabase cloud with a server in the pharmacy.
+Status (2026-11-24): **database (phase 2), Node API (phase 3) and app (phase 4) built and tested**; Windows services, network/phones, backups and device test still to do. Written 2026-11-22. Replaces Supabase cloud with a server in the pharmacy.
 
 ## Decisions (made by the owner)
 | Topic | Decision |
@@ -75,7 +75,7 @@ PostgREST ──> PostgreSQL 17 (127.0.0.1:5432)   same schema, functions, RLS, 
 | 1 | Set up the PC: Postgres, PostgREST, Node, NSSM services, firewall, power | S | services restart by themselves after a reboot |
 | 2 | Database: compat layer + `initial_schema`, refresh-token table, pre-request check | S | **DONE**: 14 SQL files, 302 checks (`cd server && npm run db:test`) |
 | 3 | Node API: auth, admin, files, proxy, tests | L | **DONE**: 40 API tests (`npm test`), PostgREST check, end-to-end check (`npm run e2e` on `pharma_test`) |
-| 4 | App: adapter, auth, server-address setting, photos, team screen, Jest | M | lint, tsc, Jest clean; app signs in and sells against the local server |
+| 4 | App: adapter, auth, server-address setting, photos, team screen, Jest | M | **DONE**: lint, tsc clean; 134 Jest tests; the app code signs in, sells, uploads photos and manages the team against the real local server (`jest integration`). Not yet tried on a phone |
 | 5 | Network and Android HTTP, phones on the pharmacy Wi-Fi | S | every phone reaches the server |
 | 6 | Backups and a restore test | S | a restore on another machine works |
 | 7 | Device test against the local server | M | `DEVICE_TEST.md` fully ticked |

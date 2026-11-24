@@ -1,10 +1,10 @@
-import { supabase } from "@/lib/supabase";
+import { backend } from "@/lib/backend";
 
 // The till of one day ("YYYY-MM-DD", pharmacy time). Sales count on the day they
 // were made, refunds on the day they were paid out. closing is null until the
 // owner closes the day.
 export async function fetchDayReport(day) {
-  const { data, error } = await supabase.rpc("day_report", { p_day: day }).single();
+  const { data, error } = await backend.rpc("day_report", { p_day: day }).single();
   if (error) throw error;
   const n = (v) => Number(v ?? 0);
   return {
@@ -30,7 +30,7 @@ export async function fetchDayReport(day) {
 
 // Owner only. Closes the day once, with the cash really counted in the till.
 export async function closeDay({ day, countedCash, note }) {
-  const { data, error } = await supabase.rpc("close_day", {
+  const { data, error } = await backend.rpc("close_day", {
     p_day: day,
     p_counted_cash: countedCash,
     p_note: note?.trim() || null,
