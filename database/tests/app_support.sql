@@ -1,5 +1,5 @@
 -- Tests for create_product and the product_stock flags. Always rolls back.
---   npx supabase db query --linked -f supabase/tests/app_support.sql
+--   cd server && npm run db:test app_support
 
 do $$
 declare

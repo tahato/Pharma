@@ -1,6 +1,6 @@
 -- Tests for batch codes, targeted sales/removals and seller tracking.
 -- Always rolls back.
---   npx supabase db query --linked -f supabase/tests/batches.sql
+--   cd server && npm run db:test batches
 
 do $$
 declare

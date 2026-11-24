@@ -1,0 +1,15 @@
+{
+  "name": "pharma-local-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local backend for Pharma: setup scripts now, API later",
+  "scripts": {
+    "db:setup": "node scripts/db-setup.mjs",
+    "db:reset": "node scripts/db-setup.mjs --reset",
+    "db:test": "node scripts/run-sql-tests.mjs"
+  },
+  "dependencies": {
+    "pg": "^8.13.0"
+  }
+}

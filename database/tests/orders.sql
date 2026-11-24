@@ -1,5 +1,5 @@
 -- Tests for the saved order list (ordered / manual / ignored lines). Always rolls back.
---   npx supabase db query --linked -f supabase/tests/orders.sql
+--   cd server && npm run db:test orders
 
 do $$
 declare

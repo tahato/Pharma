@@ -1,5 +1,5 @@
 -- Tests for unique user names. Always rolls back.
---   npx supabase db query --linked -f supabase/tests/usernames.sql
+--   cd server && npm run db:test usernames
 
 do $$
 declare

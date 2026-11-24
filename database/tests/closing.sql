@@ -1,5 +1,5 @@
 -- Tests for the payment method and the end-of-day closing. Always rolls back.
---   npx supabase db query --linked -f supabase/tests/closing.sql
+--   cd server && npm run db:test closing
 
 do $$
 declare

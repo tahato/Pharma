@@ -1,5 +1,5 @@
 -- Tests for cancelling a sale and customer returns. Always rolls back.
---   npx supabase db query --linked -f supabase/tests/returns.sql
+--   cd server && npm run db:test returns
 
 do $$
 declare

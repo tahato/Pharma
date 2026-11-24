@@ -1,5 +1,5 @@
 -- Tests for editing and archiving products. Always rolls back.
---   npx supabase db query --linked -f supabase/tests/product_admin.sql
+--   cd server && npm run db:test product_admin
 
 do $$
 declare

@@ -1,6 +1,6 @@
 -- Tests for the owner reports: best sellers, losses, returns summary.
 -- Always rolls back.
---   npx supabase db query --linked -f supabase/tests/reports.sql
+--   cd server && npm run db:test reports
 
 do $$
 declare

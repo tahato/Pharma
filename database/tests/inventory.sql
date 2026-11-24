@@ -1,5 +1,5 @@
 -- Tests for the inventory count. Always rolls back.
---   npx supabase db query --linked -f supabase/tests/inventory.sql
+--   cd server && npm run db:test inventory
 
 do $$
 declare

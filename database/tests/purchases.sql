@@ -1,5 +1,5 @@
 -- Tests for suppliers, batch costs and margins. Always rolls back.
---   npx supabase db query --linked -f supabase/tests/purchases.sql
+--   cd server && npm run db:test purchases
 
 do $$
 declare

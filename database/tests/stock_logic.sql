@@ -2,7 +2,7 @@
 -- Runs inside one DO block and always ends with an exception, so nothing it
 -- creates is ever kept: success is reported as the message "TESTS_PASSED ...".
 --
---   npx supabase db query --linked -f supabase/tests/stock_logic.sql
+--   cd server && npm run db:test stock_logic
 
 do $$
 declare

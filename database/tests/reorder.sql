@@ -1,5 +1,5 @@
 -- Tests for the reorder list. Always rolls back.
---   npx supabase db query --linked -f supabase/tests/reorder.sql
+--   cd server && npm run db:test reorder
 
 do $$
 declare

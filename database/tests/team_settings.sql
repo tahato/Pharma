@@ -1,5 +1,5 @@
 -- Tests for the profile active flag, user names and app_settings. Always rolls back.
---   npx supabase db query --linked -f supabase/tests/team_settings.sql
+--   cd server && npm run db:test team_settings
 
 do $$
 declare
